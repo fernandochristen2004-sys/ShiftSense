@@ -27,7 +27,7 @@ import { addDays, formatDate, formatDay, shiftCount, showTime, thisMonday } from
 
 import { AuthScreen } from "./auth";
 import { Checklist, EmptyWeek, SaveTemplate } from "./getting-started";
-import { SetupScreen } from "./setup";
+import { SetupScreen, type Start } from "./setup";
 import { ImportPanel } from "./import";
 import { ShiftEditor } from "./shift-editor";
 import { StaffPage } from "./staff";
@@ -229,6 +229,13 @@ export function Dashboard() {
     setWhy(null);
     setError(null);
     setNotice(null);
+  }
+
+  /** Schedule/Staff: like any view change, except an import in progress stays open. */
+  function switchTab(name: "schedule" | "staff") {
+    const keepImport = importing;
+    changeView(() => setTab(name));
+    if (keepImport) setImporting(true);
   }
 
   /** Clicking a name: red names explain first, others go straight to call-out. */
@@ -558,8 +565,8 @@ export function Dashboard() {
       return `Saved "${template.name}" (${shiftCount(template.shift_count)}). Use it on any empty week.`;
     });
 
-  function created(restaurant: Restaurant, isDemo: boolean) {
-    if (isDemo) {
+  function created(restaurant: Restaurant, start: Start) {
+    if (start === "demo") {
       enterDemo(restaurant);
       return;
     }
@@ -571,6 +578,7 @@ export function Dashboard() {
       setTab("schedule");
       setSetup(false);
     });
+    if (start === "upload") setImporting(true); // straight to the upload panel
   }
 
   function enterDemo(restaurant: Restaurant) {
@@ -748,7 +756,7 @@ export function Dashboard() {
               className={`rounded px-3 py-1 capitalize ${
                 tab === name ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
               }`}
-              onClick={() => changeView(() => setTab(name))}
+              onClick={() => switchTab(name)}
             >
               {name}
             </button>
@@ -869,7 +877,7 @@ export function Dashboard() {
               staffCount={data.staffCount}
               shiftCount={data.shifts.length}
               published={data.schedule !== null}
-              onAddStaff={() => changeView(() => setTab("staff"))}
+              onAddStaff={() => switchTab("staff")}
             />
           )}
 
@@ -940,19 +948,6 @@ export function Dashboard() {
             />
           )}
 
-          {importing && restaurantId !== null && !busy && (
-            <ImportPanel
-              restaurantId={restaurantId}
-              week={week}
-              onSaved={imported}
-              onClose={() => setImporting(false)}
-              onAddByHand={() => {
-                setImporting(false);
-                setEditing({});
-              }}
-            />
-          )}
-
           {data && data.shifts.length === 0 && !editing && !importing && !busy && (
             <EmptyWeek
               lastWeekShifts={data.lastWeekShifts}
@@ -1002,6 +997,23 @@ export function Dashboard() {
             />
           )}
         </>
+      )}
+
+      {/* Kept mounted (just hidden) on the Staff tab, so an import in progress survives a
+          visit there: the rows read from the file and any edits stay put. */}
+      {!setup && importing && restaurantId !== null && (
+        <div hidden={tab !== "schedule" || busy !== null}>
+          <ImportPanel
+            restaurantId={restaurantId}
+            week={week}
+            onSaved={imported}
+            onClose={() => setImporting(false)}
+            onAddByHand={() => {
+              setImporting(false);
+              setEditing({});
+            }}
+          />
+        </div>
       )}
     </main>
   );

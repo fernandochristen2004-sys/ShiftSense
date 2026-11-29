@@ -4,14 +4,14 @@ import { useState } from "react";
 
 import { api, ApiError, type Restaurant } from "@/lib/api";
 
-type Start = "blank" | "demo";
+export type Start = "blank" | "upload" | "demo";
 
 /** First step for a new restaurant: its name, timezone and roles, or a demo to try. */
 export function SetupScreen({
   onCreated,
   onCancel,
 }: {
-  onCreated: (restaurant: Restaurant, demo: boolean) => void;
+  onCreated: (restaurant: Restaurant, start: Start) => void;
   onCancel?: () => void; // missing when there's no restaurant to go back to
 }) {
   const [name, setName] = useState("");
@@ -30,7 +30,7 @@ export function SetupScreen({
 
   async function create() {
     setError(null);
-    if (start === "blank" && !name.trim()) {
+    if (start !== "demo" && !name.trim()) {
       setError("Give your restaurant a name.");
       return;
     }
@@ -44,7 +44,7 @@ export function SetupScreen({
         start === "demo"
           ? await api.openDemo()
           : await api.createRestaurant({ name, timezone, roles });
-      onCreated(restaurant, start === "demo");
+      onCreated(restaurant, start);
     } catch (e) {
       setError((e as ApiError).message);
     } finally {
@@ -70,8 +70,9 @@ export function SetupScreen({
         <StartCard
           icon="📷"
           title="Upload a schedule"
-          text="Photo, PDF or Excel. Coming soon"
-          disabled
+          text="From a photo or PDF"
+          selected={start === "upload"}
+          onClick={() => setStart("upload")}
         />
         <StartCard
           icon="🧪"
@@ -82,13 +83,13 @@ export function SetupScreen({
         />
       </div>
 
-      {start === "blank" && (
+      {start !== "demo" && (
         <div className="space-y-4 text-sm">
           <label className="block">
             <span className="mb-1 block text-slate-600">Restaurant name</span>
             <input
               className={input}
-              placeholder="Lotus Kitchen"
+              placeholder="Spice Garden"
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
@@ -144,6 +145,13 @@ export function SetupScreen({
         </div>
       )}
 
+      {start === "upload" && (
+        <p className="mt-4 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-600">
+          Next you&apos;ll upload your schedule. Any roles or staff it has that aren&apos;t here
+          yet get added for you.
+        </p>
+      )}
+
       {start === "demo" && (
         <p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-600">
           Creates &quot;Demo Bistro&quot; with made-up staff, hours and a week of shifts (week of 23
@@ -159,7 +167,11 @@ export function SetupScreen({
           disabled={saving}
           onClick={create}
         >
-          {start === "demo" ? "Create demo restaurant" : "Create restaurant"}
+          {start === "demo"
+            ? "Create demo restaurant"
+            : start === "upload"
+              ? "Create and upload schedule"
+              : "Create restaurant"}
         </button>
         {onCancel && (
           <button className="text-sm text-slate-500 hover:underline" onClick={onCancel}>

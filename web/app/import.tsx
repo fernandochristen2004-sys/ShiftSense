@@ -286,9 +286,12 @@ function Check({
     }
   }
 
+  // A PDF page is tall and its text small, so it gets the full width above the rows;
+  // a photo fits beside them.
+  const pdf = isPdf(file, reading.file_name);
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,0.75fr)_minmax(0,2.6fr)]">
-      <Preview file={file} name={reading.file_name} />
+    <div className={pdf ? "space-y-4" : "grid gap-4 xl:grid-cols-[minmax(0,0.75fr)_minmax(0,2.6fr)]"}>
+      <Preview file={file} name={reading.file_name} wide={pdf} />
 
       <div className="min-w-0">
         <p className="mb-2 text-slate-600">
@@ -582,19 +585,26 @@ function RowView({
 }
 
 /** The uploaded file beside the table, to compare against. */
-function Preview({ file, name }: { file: Blob; name: string }) {
+function isPdf(file: Blob, name: string): boolean {
+  return file.type === "application/pdf" || name.toLowerCase().endsWith(".pdf");
+}
+
+function Preview({ file, name, wide }: { file: Blob; name: string; wide: boolean }) {
   const url = useMemo(() => URL.createObjectURL(file), [file]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
-  const pdf = file.type === "application/pdf" || name.toLowerCase().endsWith(".pdf");
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-2 xl:sticky xl:top-4 xl:self-start">
+    <div
+      className={`rounded-lg border border-slate-200 bg-white p-2 ${
+        wide ? "" : "xl:sticky xl:top-4 xl:self-start"
+      }`}
+    >
       <p className="mb-1 truncate text-xs text-slate-500">{name}</p>
-      {pdf ? (
+      {isPdf(file, name) ? (
         <iframe
           src={`${url}#view=FitH&toolbar=0`}
           title={`${name} (your file)`}
-          className="h-[520px] w-full rounded"
+          className="h-[480px] w-full rounded"
         />
       ) : (
         // eslint-disable-next-line @next/next/no-img-element -- a local file, not a page asset

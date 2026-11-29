@@ -5,7 +5,7 @@ import { useState } from "react";
 import { type Template } from "@/lib/api";
 import { shiftCount } from "@/lib/dates";
 
-/** "Get Lotus Kitchen ready": what's left before the first schedule. */
+/** "Get Spice Garden ready": what's left before the first schedule. */
 export function Checklist({
   name,
   staffCount,
@@ -55,7 +55,7 @@ export function Checklist({
             </span>
             <span
               className={`grow ${
-                step.done ? "text-slate-500 line-through" : i === next ? "" : "text-slate-500"
+                step.done ? "text-slate-500" : i === next ? "" : "text-slate-500"
               }`}
             >
               {step.text}
