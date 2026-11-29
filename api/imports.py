@@ -24,6 +24,7 @@ from api.import_schemas import (
     NewPersonOut,
     SavedImportOut,
     SaveImportIn,
+    UnplacedOut,
 )
 from api.shifts import shift_outs
 from db import models as db
@@ -123,10 +124,12 @@ def save_checked_import(
     request: SaveImportIn,
     session: Session = Depends(get_session),
 ) -> SavedImportOut:
-    """Create the new roles and staff, then the shifts, in one go.
+    """Create the new roles and staff, then the shifts, then place the named people.
 
     Only fills a week with no shifts yet (409 otherwise), like copying a week.
-    New staff start with no working hours: set them before making the schedule.
+    People named in `requirements[].people` go into a draft schedule wherever
+    the rules allow; `unplaced` says who couldn't and why. New staff start with
+    no working hours, so they stay unplaced until their hours are set.
     """
     with service_errors():
         saved = save_import(
@@ -141,9 +144,14 @@ def save_checked_import(
                     end_time=shift.end_time,
                     label=shift.label,
                     needs=tuple(
-                        Need(r.role, r.count, r.min_count) for r in shift.requirements
+                        Need(r.role, r.count, min(r.min_count, r.count))
+                        for r in shift.requirements
                     ),
                 )
+                for shift in request.shifts
+            ],
+            people=[
+                {r.role: tuple(r.people) for r in shift.requirements}
                 for shift in request.shifts
             ],
             new_roles=request.new_roles,
@@ -153,8 +161,16 @@ def save_checked_import(
         )
         session.commit()
         tz = ZoneInfo(load_restaurant(session, restaurant_id).timezone)
+        placement = saved.placement
         return SavedImportOut(
             shifts=shift_outs(session, saved.shifts, tz),
             roles_added=saved.roles_added,
             staff_added=saved.staff_added,
+            schedule_id=placement.schedule.id if placement.schedule else None,
+            placed=placement.placed,
+            unplaced=[
+                UnplacedOut(shift_id=u.shift_id, role=u.role, name=u.name, reason=u.reason)
+                for u in placement.unplaced
+            ],
+            not_saved=placement.not_saved,
         )

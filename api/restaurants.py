@@ -51,6 +51,7 @@ from services.scheduling import (
     DraftOutcome,
     cancel_absence,
     current_published,
+    fill_draft,
     generate_draft,
     publish_schedule,
     record_absence,
@@ -295,6 +296,25 @@ def create_draft(
             response.blockers = _blockers_out(
                 week_blockers(session, restaurant_id, week_start, include_callouts=False)
             )
+    session.commit()
+    return response
+
+
+@router.post("/{restaurant_id}/schedules/{schedule_id}/fill", response_model=DraftResponse)
+def fill_empty_seats(
+    restaurant_id: int,
+    schedule_id: int,
+    request: DraftRequest = DraftRequest(),
+    session: Session = Depends(get_session),
+) -> DraftResponse:
+    """Fill a draft's empty seats, keeping everyone already in it where they are.
+
+    For drafts made from an uploaded schedule. Saved as a new draft; seats no
+    one can take stay empty (listed in shortages).
+    """
+    with service_errors():
+        outcome = fill_draft(session, restaurant_id, schedule_id, request.deterministic)
+        response = _draft_response(session, outcome)
     session.commit()
     return response
 

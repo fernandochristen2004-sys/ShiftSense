@@ -17,6 +17,7 @@ from optimizer import engine
 from optimizer.models import ScheduleResult
 from optimizer.timeutils import employee_is_available
 from services.callouts import exclusions_for_callouts
+from services.errors import ConflictError
 from services.loading import WeekInputs, load_restaurant, load_week
 from services.weeks import week_bounds
 
@@ -190,7 +191,9 @@ def publish_schedule(
         )
     if schedule.status != "draft":
         raise ValueError(f"Only drafts can be published; this one is {schedule.status}.")
-    if schedule.solver_status not in ("OPTIMAL", "FEASIBLE"):
+    # FROM_UPLOAD: people placed from an uploaded schedule (services.placing),
+    # checked by the engine's validator before saving, like a solver result.
+    if schedule.solver_status not in ("OPTIMAL", "FEASIBLE", "FROM_UPLOAD"):
         raise ValueError("Only schedules the engine completed can be published.")
 
     missing = sum(shortage["missing"] for shortage in schedule.shortages)
@@ -392,3 +395,42 @@ def repair_published(
         result=result,
         schedule=save_revision(session, inputs, result, based_on=published),
     )
+
+
+def fill_draft(
+    session: Session,
+    restaurant_id: int,
+    schedule_id: int,
+    deterministic: bool = False,
+) -> DraftOutcome:
+    """Fill a draft's empty seats, keeping everyone already in it where they are.
+
+    Used for drafts made from an uploaded schedule: the people the manager's
+    paper named are locked in place, and the solver only staffs what's left.
+    Saved as a new draft based on this one.
+    """
+    draft = session.get(db.Schedule, schedule_id)
+    if draft is None or draft.restaurant_id != restaurant_id:
+        raise LookupError(f"Schedule {schedule_id} not found.")
+    if draft.status != "draft":
+        raise ConflictError("Only a draft can be filled. Use Update schedule for a published one.")
+
+    inputs = load_week(session, restaurant_id, draft.period_start, draft.period_end)
+    kept = full_original_schedule(session, draft.id, inputs)
+    result = engine.repair(
+        employees=inputs.employees,
+        shifts=inputs.shifts,
+        policy=inputs.policy,
+        original_schedule=kept,
+        outside_assignments=inputs.outside_assignments,
+        locked_assignments={
+            shift_id: {role: ids for role, ids in roles.items() if ids}
+            for shift_id, roles in kept.items()
+            if any(roles.values())
+        } or None,
+        scheduling_timezone=inputs.timezone,
+        deterministic=deterministic,
+    )
+    if result.assignments is None:
+        return DraftOutcome(result=result, schedule=None)
+    return DraftOutcome(result=result, schedule=save_revision(session, inputs, result, based_on=draft))

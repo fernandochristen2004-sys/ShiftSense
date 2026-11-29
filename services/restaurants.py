@@ -39,7 +39,10 @@ def create_restaurant(
     restaurant = db.Restaurant(name=name, timezone=timezone)
     session.add(restaurant)
     session.flush()
-    session.add(db.SchedulingPolicy(restaurant_id=restaurant.id))
+    # Empty seats are allowed (and shown, and confirmed before publishing):
+    # restaurants are often short, and a week with one gap is still worth
+    # saving. Each shift's minimum says how few people it can run with.
+    session.add(db.SchedulingPolicy(restaurant_id=restaurant.id, allow_partial_coverage=True))
     session.add_all(db.Skill(restaurant_id=restaurant.id, name=role) for role in role_names)
     session.flush()
     if owner_id is not None:

@@ -3,7 +3,7 @@
 The AI is swapped for a fake through the get_schedule_reader dependency.
 """
 
-from datetime import date
+from datetime import date, time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +12,7 @@ from api.deps import get_session
 from api.imports import get_schedule_reader
 from api.main import app
 from services.errors import UnavailableError
+from services.availability import replace_weekly
 from services.restaurants import create_restaurant
 from services.schedule_import import MAX_BYTES
 from services.staff import create_employee
@@ -58,8 +59,9 @@ def client(db, reader):
 @pytest.fixture
 def base(db) -> str:
     restaurant = create_restaurant(db, "Lotus Kitchen", "Asia/Colombo", ["cook", "server"])
-    for name in ("Priya", "Ravi"):
-        create_employee(db, restaurant.id, display_name=name, max_hours=40, skills=["cook"])
+    for name in ("Priya", "Ravi", "Asha"):
+        member = create_employee(db, restaurant.id, display_name=name, max_hours=40, skills=["cook"])
+        replace_weekly(db, restaurant.id, member.employee.id, [(d, time(6), time(23, 59)) for d in range(7)])
     db.flush()
     return f"/restaurants/{restaurant.id}"
 
@@ -220,5 +222,62 @@ def test_saving_something_invalid(client, base, changes, message):
 
 def test_saving_an_import_that_doesnt_exist(client, base):
     response = client.post(f"{base}/imports/999999/save", json=_save_body())
+
+    assert response.status_code == 404
+
+
+# Keeping the people from the schedule
+
+
+def _with_people():
+    body = _save_body()
+    body["shifts"][0]["requirements"][0]["people"] = ["Priya", "Ravi"]
+    body["shifts"][1]["requirements"][0]["people"] = ["Kofi"]
+    return body
+
+
+def test_saving_places_the_named_people(client, base):
+    import_id = _upload(client, base).json()["import_id"]
+
+    response = client.post(f"{base}/imports/{import_id}/save", json=_with_people())
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["placed"] == 2 and body["schedule_id"] and body["not_saved"] is None
+    late = body["shifts"][1]["id"]
+    assert body["unplaced"] == [
+        {"shift_id": late, "role": "dish", "name": "Kofi",
+         "reason": "Kofi has no working hours set yet."}
+    ]
+    draft = client.get(f"{base}/schedules/{body['schedule_id']}").json()
+    assert draft["status"] == "draft"
+    assert sorted(a["employee_name"] for a in draft["assignments"]) == ["Priya", "Ravi"]
+
+
+def test_without_names_there_is_no_draft(client, base):
+    import_id = _upload(client, base).json()["import_id"]
+
+    body = client.post(f"{base}/imports/{import_id}/save", json=_save_body()).json()
+
+    assert body["schedule_id"] is None and body["placed"] == 0 and body["unplaced"] == []
+
+
+def test_filling_the_empty_seats(client, base):
+    import_id = _upload(client, base).json()["import_id"]
+    body = _with_people()
+    body["shifts"][0]["requirements"][0]["count"] = 3  # a seat nobody was named for
+    draft_id = client.post(f"{base}/imports/{import_id}/save", json=body).json()["schedule_id"]
+
+    response = client.post(f"{base}/schedules/{draft_id}/fill", json={"deterministic": True})
+
+    assert response.status_code == 200, response.text
+    filled = response.json()["schedule"]
+    assert filled["based_on_id"] == draft_id
+    names = sorted(a["employee_name"] for a in filled["assignments"])
+    assert names == ["Asha", "Priya", "Ravi"]  # Priya and Ravi kept, Asha fills the seat
+
+
+def test_filling_something_that_isnt_a_draft(client, base):
+    response = client.post(f"{base}/schedules/999999/fill", json={})
 
     assert response.status_code == 404

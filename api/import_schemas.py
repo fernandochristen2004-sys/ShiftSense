@@ -5,7 +5,6 @@ from datetime import date, time
 from pydantic import Field
 
 from api.schemas import ApiModel
-from api.shift_schemas import RequirementIn
 from api.stored_schemas import ShiftOut
 
 
@@ -36,12 +35,27 @@ class ImportOut(ApiModel):
     new_roles: list[str] = Field(description="Roles written that the restaurant doesn't have")
 
 
+class ImportedNeedIn(ApiModel):
+    """One role the shift needs, and who the schedule named for it."""
+
+    role: str = Field(min_length=1, max_length=40)
+    count: int = Field(ge=1, le=50)
+    min_count: int = Field(
+        default=0, ge=0, le=50,
+        description="Fewest it can run with. 0 (the default for imports) lets seats stay empty",
+    )
+    people: list[str] = Field(
+        default_factory=list, max_length=50,
+        description="Names from the schedule; placed where the rules allow",
+    )
+
+
 class ImportedShiftIn(ApiModel):
     weekday: int = Field(ge=0, le=6, description="0 = Monday")
     start_time: time
     end_time: time = Field(description="Earlier than start_time = ends the next day")
     label: str | None = Field(default=None, max_length=60)
-    requirements: list[RequirementIn] = Field(min_length=1, max_length=20)
+    requirements: list[ImportedNeedIn] = Field(min_length=1, max_length=20)
 
 
 class NewStaffIn(ApiModel):
@@ -59,7 +73,20 @@ class SaveImportIn(ApiModel):
     new_staff: list[NewStaffIn] = Field(default_factory=list, max_length=50)
 
 
+class UnplacedOut(ApiModel):
+    shift_id: int
+    role: str
+    name: str
+    reason: str = Field(description='Plain words, e.g. "Kofi has no working hours set yet."')
+
+
 class SavedImportOut(ApiModel):
     shifts: list[ShiftOut]
     roles_added: list[str]
     staff_added: list[str]
+    schedule_id: int | None = Field(
+        description="The draft with the named people placed, if any were named and it could be saved"
+    )
+    placed: int = Field(description="People put into their seats")
+    unplaced: list[UnplacedOut] = Field(description="People who couldn't be placed, and why")
+    not_saved: str | None = Field(description="Why no draft was saved, when people were named")

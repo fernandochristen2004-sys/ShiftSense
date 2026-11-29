@@ -30,6 +30,7 @@ from db import models as db
 from services.ai_reading import DAYS, ScheduleReader, configured_reader
 from services.errors import ConflictError, LimitReachedError, TooLargeError
 from services.loading import load_restaurant
+from services.placing import Placement, Wanted, place_people
 from services.staff import clean_name, create_employee, create_skill, list_skills, list_staff
 from services.week_plans import PlannedShift, apply_plan
 
@@ -361,6 +362,7 @@ class SavedImport:
     shifts: list[db.Shift]
     roles_added: list[str]
     staff_added: list[str]
+    placement: Placement
 
 
 def save_import(
@@ -372,8 +374,13 @@ def save_import(
     shifts: list[PlannedShift],
     new_roles: list[str] = (),
     new_staff: list[NewStaff] = (),
+    people: list[dict[str, tuple[str, ...]]] | None = None,
 ) -> SavedImport:
-    """Create the new roles, then the new staff, then the week's shifts.
+    """Create the new roles, then the new staff, then the week's shifts, then place people.
+
+    `people` lines up with `shifts`: for each shift, the names written for
+    each role. They're placed as a draft schedule wherever the rules allow
+    (services.placing); the rest stay empty, with reasons.
 
     The import must be this restaurant's and not saved yet. The week must have
     no shifts (409 otherwise), the same rule as copying a week. New staff start
@@ -420,7 +427,14 @@ def save_import(
             staff_added.append(name)
 
         created = apply_plan(session, restaurant_id, week_start, shifts, source="The import")
+        wanted = [
+            Wanted(shift.id, role, tuple(names))
+            for shift, roles in zip(created, people or [])
+            for role, names in roles.items()
+            if names
+        ]
+        placement = place_people(session, restaurant_id, week_start, wanted)
         record.status = "saved"
         session.flush()
-    return SavedImport(created, roles_added, staff_added)
+    return SavedImport(created, roles_added, staff_added, placement)
 
