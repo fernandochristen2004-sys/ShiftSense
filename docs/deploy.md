@@ -79,26 +79,31 @@ paid instance type removes both, with no code changes.
 Importing a schedule from a photo or PDF uses an AI model to read the file.
 It's off until the API has a key; everything else works without one.
 
-1. Get a free Gemini API key at aistudio.google.com: **Get API key** →
-   **Create API key**. No card needed. Keep it secret.
-2. Render → your service → **Environment** → add:
+Recommended: OpenAI first (paid API credits, rarely overloaded), Gemini's free
+tier as the backup. Render → your service → **Environment** → add:
 
-   | Name | Value |
-   |---|---|
-   | `GEMINI_API_KEY` | the key |
+| Name | Value |
+|---|---|
+| `SHIFTSENSE_AI_PROVIDER` | `openai,gemini` (tried in this order) |
+| `OPENAI_API_KEY` | key from platform.openai.com → API keys |
+| `GEMINI_API_KEY` | key from aistudio.google.com → Get API key (free) |
 
-   Save; Render restarts the API with it.
+Save; Render restarts the API with them. A provider without a key is skipped,
+so `gemini` alone with just a Gemini key works too.
 
-Optional settings (Render → Environment):
+Optional settings:
 
 | Name | Default | What it does |
 |---|---|---|
-| `SHIFTSENSE_AI_PROVIDER` | `gemini` | `claude` to use Claude instead (then set `ANTHROPIC_API_KEY`) |
-| `SHIFTSENSE_AI_MODEL` | `gemini-3.5-flash` / `claude-haiku-5-5` | A different model of the same provider |
+| `SHIFTSENSE_AI_MODEL` | `gpt-5-mini` / `gemini-3.5-flash-lite` / `claude-haiku-5-5` | A different model for the first provider |
+| `SHIFTSENSE_AI_FALLBACK_MODEL` | `gemini-3.5-flash` | Gemini alone: a second model if the first is busy (`none` = off) |
 | `SHIFTSENSE_IMPORTS_PER_DAY` | `10` | Imports per account per 24 hours |
 | `SHIFTSENSE_GUEST_IMPORTS_PER_DAY` | `3` | Imports per demo guest per 24 hours |
 | `SHIFTSENSE_SITE_IMPORTS_PER_DAY` | `200` | Imports for the whole site per 24 hours |
 
-On Gemini's free tier Google may use uploads to improve its products, so
-the demo's sample schedules use made-up names. Uploaded files aren't stored
-by ShiftSense; only a record that an import happened (for the limits).
+Each attempt waits at most 35 seconds, so a busy provider fails over quickly
+and the person gets an answer within the dashboard's 2-minute wait.
+
+On Gemini's free tier Google may use uploads to improve its products, so the
+demo's sample schedules use made-up names. Uploaded files aren't stored by
+ShiftSense; only a record that an import happened (for the limits).

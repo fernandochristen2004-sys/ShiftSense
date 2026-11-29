@@ -272,7 +272,7 @@ def test_filling_the_empty_seats(client, base):
 
     assert response.status_code == 200, response.text
     filled = response.json()["schedule"]
-    assert filled["based_on_id"] == draft_id
+    assert filled["based_on_id"] is None  # replaces the draft; nothing published yet
     names = sorted(a["employee_name"] for a in filled["assignments"])
     assert names == ["Asha", "Priya", "Ravi"]  # Priya and Ravi kept, Asha fills the seat
 

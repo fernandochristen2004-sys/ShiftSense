@@ -211,7 +211,8 @@ def test_filling_keeps_everyone_placed_and_staffs_the_rest(db, week):
     outcome = fill_draft(db, restaurant.id, draft.id, deterministic=True)
 
     filled = outcome.schedule
-    assert filled.based_on_id == draft.id and filled.status == "draft"
+    assert filled.status == "draft"
+    assert filled.based_on_id == draft.based_on_id  # replaces the draft: same base
     assignments = schedule_assignments(db, filled.id)
     assert sorted(assignments[ids["Lunch Mon"]]["cook"]) == sorted(
         [people["Priya Sharma"], people["Ravi"]]
@@ -231,3 +232,13 @@ def test_only_a_draft_of_this_restaurant_can_be_filled(db, week):
     other = create_restaurant(db, "Elsewhere", "UTC", ["cook"])
     with pytest.raises(LookupError):
         fill_draft(db, other.id, draft.id)
+
+
+def test_a_filled_draft_can_be_published(db, week):
+    restaurant, _, ids = week
+    draft = _place(db, restaurant, (ids["Lunch Mon"], "cook", ("Priya",))).schedule
+    filled = fill_draft(db, restaurant.id, draft.id, deterministic=True).schedule
+
+    published = publish_schedule(db, filled.id, filled.row_version, accept_shortages=True)
+
+    assert published.status == "published"

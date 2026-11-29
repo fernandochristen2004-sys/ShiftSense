@@ -407,7 +407,7 @@ def fill_draft(
 
     Used for drafts made from an uploaded schedule: the people the manager's
     paper named are locked in place, and the solver only staffs what's left.
-    Saved as a new draft based on this one.
+    Saved as a new draft that replaces this one (same base, so it can be published).
     """
     draft = session.get(db.Schedule, schedule_id)
     if draft is None or draft.restaurant_id != restaurant_id:
@@ -433,4 +433,9 @@ def fill_draft(
     )
     if result.assignments is None:
         return DraftOutcome(result=result, schedule=None)
-    return DraftOutcome(result=result, schedule=save_revision(session, inputs, result, based_on=draft))
+    # The filled draft replaces this one, so it builds on what this one built on
+    # (the published revision, or nothing yet): publishing checks exactly that.
+    based_on = session.get(db.Schedule, draft.based_on_id) if draft.based_on_id else None
+    return DraftOutcome(
+        result=result, schedule=save_revision(session, inputs, result, based_on=based_on)
+    )

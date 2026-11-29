@@ -76,11 +76,16 @@ export function Checklist({
   );
 }
 
-/** A week with no shifts: start it by hand, from last week, or from a template. */
+/**
+ * A week with no shifts: start it by hand, from a photo or PDF, from last week or from a
+ * template. Only the ways that can work are shown: a new restaurant has no last week to
+ * copy and no templates yet, so it sees just the first two.
+ */
 export function EmptyWeek({
   lastWeekShifts,
   templates,
   onAdd,
+  onImport,
   onCopyLastWeek,
   onUseTemplate,
   onDeleteTemplate,
@@ -88,22 +93,36 @@ export function EmptyWeek({
   lastWeekShifts: number;
   templates: Template[];
   onAdd: () => void;
+  onImport: () => void;
   onCopyLastWeek: () => void;
   onUseTemplate: (template: Template) => void;
   onDeleteTemplate: (template: Template) => void;
 }) {
   const [picked, setPicked] = useState<number | "">("");
   const template = templates.find((t) => t.id === picked);
+  const canCopy = lastWeekShifts > 0;
+  const hasTemplates = templates.length > 0;
+  const columns = 2 + (canCopy ? 1 : 0) + (hasTemplates ? 1 : 0);
 
   return (
     <div className="rounded-lg border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-sm">
-      <h2 className="text-base font-semibold">No shifts this week</h2>
+      <h2 className="text-base font-semibold">
+        {canCopy || hasTemplates ? "No shifts this week" : "Let's set up this week"}
+      </h2>
       <p className="mx-auto mb-5 mt-1 max-w-md text-slate-500">
         Shifts say what you need, like &quot;Lunch 11:00 AM to 3:00 PM, 2 cooks and 1 server&quot;.
         ShiftSense then picks who works them.
       </p>
 
-      <div className="mx-auto grid max-w-2xl gap-3 sm:grid-cols-3">
+      <div
+        className={`mx-auto grid gap-3 ${
+          columns === 2
+            ? "max-w-lg sm:grid-cols-2"
+            : columns === 3
+              ? "max-w-2xl sm:grid-cols-3"
+              : "max-w-4xl sm:grid-cols-4"
+        }`}
+      >
         <div className={choice}>
           <div className="font-medium">Build by hand</div>
           <p className="text-xs text-slate-500">Add shifts one at a time</p>
@@ -113,24 +132,26 @@ export function EmptyWeek({
         </div>
 
         <div className={choice}>
-          <div className="font-medium">Copy last week</div>
-          <p className="text-xs text-slate-500">
-            {lastWeekShifts > 0
-              ? `${shiftCount(lastWeekShifts)}, same days and times`
-              : "Last week has no shifts to copy"}
-          </p>
-          <button className={secondary} disabled={lastWeekShifts === 0} onClick={onCopyLastWeek}>
-            Copy shifts
+          <div className="font-medium">From a photo or PDF</div>
+          <p className="text-xs text-slate-500">The AI reads your current schedule</p>
+          <button className={primary} onClick={onImport}>
+            Upload schedule
           </button>
         </div>
 
-        <div className={choice}>
-          <div className="font-medium">Use a template</div>
-          {templates.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              None yet. Save a finished week as a template to reuse it.
-            </p>
-          ) : (
+        {canCopy && (
+          <div className={choice}>
+            <div className="font-medium">Copy last week</div>
+            <p className="text-xs text-slate-500">{`${shiftCount(lastWeekShifts)}, same days and times`}</p>
+            <button className={secondary} onClick={onCopyLastWeek}>
+              Copy shifts
+            </button>
+          </div>
+        )}
+
+        {hasTemplates && (
+          <div className={choice}>
+            <div className="font-medium">Use a template</div>
             <select
               className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
               value={picked}
@@ -144,28 +165,28 @@ export function EmptyWeek({
                 </option>
               ))}
             </select>
-          )}
-          <div className="flex items-center justify-center gap-2">
-            <button
-              className={secondary}
-              disabled={!template}
-              onClick={() => template && onUseTemplate(template)}
-            >
-              Use template
-            </button>
-            {template && (
+            <div className="flex items-center justify-center gap-2">
               <button
-                className="text-xs text-slate-500 hover:text-red-600 hover:underline"
-                onClick={() => {
-                  onDeleteTemplate(template);
-                  setPicked("");
-                }}
+                className={secondary}
+                disabled={!template}
+                onClick={() => template && onUseTemplate(template)}
               >
-                Delete
+                Use template
               </button>
-            )}
+              {template && (
+                <button
+                  className="text-xs text-slate-500 hover:text-red-600 hover:underline"
+                  onClick={() => {
+                    onDeleteTemplate(template);
+                    setPicked("");
+                  }}
+                >
+                  Delete
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

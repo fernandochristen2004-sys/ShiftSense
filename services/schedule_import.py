@@ -246,7 +246,7 @@ def _row(item: dict, roles: list[str]) -> ImportedRow:
         problems.append(f"{len(names)} names written, but {count} needed.")
 
     note = _text(item.get("note"), 200)
-    if note:
+    if note and not _only_about_midnight(note, start, end) and not _only_about_role_name(note, role):
         problems.append(note if note.endswith(".") else note + ".")
 
     return ImportedRow(
@@ -260,6 +260,33 @@ def _row(item: dict, roles: list[str]) -> ImportedRow:
         names=names,
         problems=tuple(problems),
     )
+
+
+DOUBT_WORDS = ("unclear", "unreadable", "smudge", "guess", "not sure", "maybe", "might",
+               "illegible", "can't", "cannot", "?", "possibly", "unsure", "ambiguous")
+
+
+def _only_about_role_name(note: str, role: str | None) -> bool:
+    """A note that just says how a role was written ("Bar" for bartender), when it matched."""
+    if role is None:
+        return False
+    words = note.lower()
+    about_name = any(w in words for w in ("mapped", "listed as", "written as", "labelled",
+                                          "labeled", "interpreted as", "matched", "means", "called"))
+    return about_name and not any(w in words for w in DOUBT_WORDS)
+
+
+def _only_about_midnight(note: str, start: time | None, end: time | None) -> bool:
+    """A note that just says a clearly read shift runs past midnight: nothing to check.
+
+    The AI is asked not to write these, but sometimes does; an overnight shift
+    is normal (an end earlier than the start is the next day).
+    """
+    if start is None or end is None or end >= start:
+        return False
+    words = note.lower()
+    about_midnight = any(w in words for w in ("midnight", "overnight", "next day", "spans"))
+    return about_midnight and not any(w in words for w in DOUBT_WORDS)
 
 
 def _has_content(row: ImportedRow) -> bool:

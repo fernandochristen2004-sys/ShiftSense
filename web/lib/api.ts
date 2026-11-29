@@ -239,6 +239,49 @@ export type ShiftIn = {
   requirements: { role: string; count: number; min_count: number | null }[];
 };
 
+// Importing shifts from a photo or PDF (api/import_schemas.py)
+
+/** One role in one shift, as the AI read it. null = couldn't be read. */
+export type ImportedRow = {
+  day: number | null; // 0 = Monday
+  start_time: string | null; // "11:00:00"; an earlier end means the next day
+  end_time: string | null;
+  label: string | null;
+  role: string | null; // one of the restaurant's roles
+  role_written: string | null; // as the document wrote it
+  count: number | null;
+  names: string[];
+  problems: string[]; // empty = read cleanly
+};
+
+export type ImportReading = {
+  import_id: number;
+  file_name: string;
+  rows: ImportedRow[];
+  new_people: { name: string; roles: string[] }[];
+  new_roles: string[];
+};
+
+export type ImportedShiftIn = {
+  weekday: number;
+  start_time: string;
+  end_time: string;
+  label: string | null;
+  requirements: { role: string; count: number; min_count: number; people: string[] }[];
+};
+
+export type Unplaced = { shift_id: number; role: string; name: string; reason: string };
+
+export type SavedImport = {
+  shifts: Shift[];
+  roles_added: string[];
+  staff_added: string[];
+  schedule_id: number | null; // the draft with the named people, if any
+  placed: number;
+  unplaced: Unplaced[];
+  not_saved: string | null;
+};
+
 function post<T>(path: string, body: unknown = {}): Promise<T> {
   return request<T>(path, { method: "POST", body: JSON.stringify(body) });
 }
@@ -288,6 +331,30 @@ export const api = {
   /** A fresh draft for the week, ignoring what's published. */
   draft: (restaurantId: number, week: string) =>
     post<DraftResult>(`/restaurants/${restaurantId}/weeks/${week}/drafts`, { deterministic: true }),
+
+  // Importing from a photo or PDF: the file itself is the request body.
+  readImport: (restaurantId: number, file: Blob, fileName: string) =>
+    request<ImportReading>(
+      `/restaurants/${restaurantId}/imports?file_name=${encodeURIComponent(fileName)}`,
+      { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" } },
+    ),
+  saveImport: (
+    restaurantId: number,
+    importId: number,
+    body: {
+      week_start: string;
+      shifts: ImportedShiftIn[];
+      new_roles: string[];
+      new_staff: { name: string; roles: string[] }[];
+    },
+  ) => post<SavedImport>(`/restaurants/${restaurantId}/imports/${importId}/save`, body),
+  schedule: (restaurantId: number, scheduleId: number) =>
+    request<Schedule>(`/restaurants/${restaurantId}/schedules/${scheduleId}`),
+  /** Fill a draft's empty seats, keeping everyone already in it. */
+  fillDraft: (restaurantId: number, scheduleId: number) =>
+    post<DraftResult>(`/restaurants/${restaurantId}/schedules/${scheduleId}/fill`, {
+      deterministic: true,
+    }),
 
   publish: (restaurantId: number, schedule: Schedule, acceptShortages: boolean) =>
     post<Schedule>(`/restaurants/${restaurantId}/schedules/${schedule.id}/publish`, {

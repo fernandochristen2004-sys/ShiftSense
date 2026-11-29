@@ -445,3 +445,41 @@ def test_a_failed_save_leaves_no_new_roles_or_staff(db, restaurant):
     assert "Kofi" not in {m.employee.display_name for m in list_staff(db, restaurant.id)}
     assert week_shifts(db, restaurant.id, MONDAY) == []
     assert db.get(db_models.ScheduleImport, reading.import_id).status == "read"  # can try again
+
+
+
+@pytest.mark.parametrize(
+    "note, start, end, shown",
+    [
+        ("end time after midnight shown as 2am", "22:00", "02:00", False),
+        ("Shift spans midnight", "22:00", "02:00", False),
+        ("overnight shift", "22:00", "06:00", False),
+        ("end time smudged, maybe 2am after midnight", "22:00", "02:00", True),  # a real doubt
+        ("ends after midnight", "09:00", "17:00", True),  # not overnight: worth a look
+        ("name partly unreadable", "22:00", "02:00", True),
+    ],
+)
+def test_notes_that_only_say_a_shift_crosses_midnight_are_dropped(note, start, end, shown):
+    rows, _, _ = interpret({"rows": [_row(start=start, end=end, note=note)]}, ROLES, STAFF)
+
+    assert (len(rows[0].problems) > 0) is shown
+
+
+
+@pytest.mark.parametrize(
+    "role, note, shown",
+    [
+        ("bartender", "role listed as 'Bar' in document, mapped to bartender", False),
+        ("bartender", "document labels role as 'bar' mapped to 'bartender'.", False),
+        ("bartender", "Bar might mean bartender or barback", True),  # a real doubt
+        ("chef", "role written as 'chef', not one of your roles", True),  # didn't match
+        ("cook", "second name crossed out", True),  # about something else
+    ],
+)
+def test_notes_that_only_explain_a_matched_role_name_are_dropped(role, note, shown):
+    rows, _, _ = interpret(
+        {"rows": [_row(role=role, note=note)]}, ROLES + ["bartender"], STAFF
+    )
+
+    notes = [p for p in rows[0].problems if "isn't one of your roles" not in p]
+    assert (len(notes) > 0) is shown

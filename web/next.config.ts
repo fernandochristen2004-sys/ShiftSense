@@ -7,6 +7,11 @@ const API_URL = process.env.SHIFTSENSE_API_URL ?? "http://127.0.0.1:8000";
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
+  experimental: {
+    // Reading a schedule photo with the AI can take longer than the proxy's
+    // default 30 seconds; give it 2 minutes before hanging up.
+    proxyTimeout: 120_000,
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {

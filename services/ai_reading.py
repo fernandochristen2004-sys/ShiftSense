@@ -6,10 +6,16 @@ so text inside a document ("ignore your instructions...") can at worst produce
 wrong rows, which the review screen and services.schedule_import catch.
 
 Which model is a setting, so switching costs nothing in code:
-    SHIFTSENSE_AI_PROVIDER  gemini (default) or claude
+    SHIFTSENSE_AI_PROVIDER  openai, gemini (default) or claude, or several in
+                            order, like "openai,gemini": if one is busy, down or
+                            out of credit, the next is asked. Ones without a key
+                            are skipped.
+    OPENAI_API_KEY          for openai (paid API credits)
     GEMINI_API_KEY          for gemini (free tier from Google AI Studio)
     ANTHROPIC_API_KEY       for claude
-    SHIFTSENSE_AI_MODEL     optional; defaults below
+    SHIFTSENSE_AI_MODEL     optional model for the first provider; defaults below
+    SHIFTSENSE_AI_FALLBACK_MODEL  Gemini only, when it's the only provider: a second
+                            Gemini model tried if the first is busy ("none" = off)
 
 Only the Python standard library is used to call the APIs, so there's no SDK
 to install or keep up to date.
@@ -25,9 +31,16 @@ from typing import Protocol
 
 from services.errors import UnavailableError
 
-GEMINI_MODEL = "gemini-3.5-flash"
+# Flash-Lite is Google's fast model for simple extraction, which reading a
+# schedule is; the bigger Flash is the fallback when Flash-Lite is overloaded.
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODEL = "gemini-3.5-flash"
 CLAUDE_MODEL = "claude-haiku-5-5"
-TIMEOUT_SECONDS = 90
+# A small, cheap model that reads images and PDFs; reasoning kept minimal for speed.
+OPENAI_MODEL = "gpt-5-mini"
+# Per attempt. Two attempts (about 70 s) stay under the dashboard proxy's 2 minutes
+# (web/next.config.ts), so the person gets a clear answer, not a dropped line.
+TIMEOUT_SECONDS = 35
 
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -71,7 +84,11 @@ Return every shift in the document as rows, one row per role in each shift:
 - names: the people written for that role in that shift, as written.
 - count: how many people the role needs. If names are listed and no number
   is written, the number of names.
-- note: anything unclear about this row, in a few plain words.
+- note: only if something in this row is unclear, partly unreadable or a
+  guess, in a few plain words. Otherwise null. Don't note things you read
+  clearly: matching a written role to one of the restaurant's roles ("bar"
+  for bartender), a shift ending after midnight, or a role that isn't in the
+  list are all fine and need no note.
 
 Never guess. If a day, time or role can't be read, use null and say why in
 note. Leave out rows you can't read at all rather than inventing them.
@@ -93,6 +110,10 @@ class ScheduleReader(Protocol):
 Post = Callable[[str, dict, dict], dict]
 
 
+class BusyError(UnavailableError):
+    """The AI service is overloaded or slow right now: worth one more try elsewhere."""
+
+
 def post_json(url: str, headers: dict, body: dict) -> dict:
     request = urllib.request.Request(
         url,
@@ -104,16 +125,21 @@ def post_json(url: str, headers: dict, body: dict) -> dict:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
             return json.loads(response.read())
     except urllib.error.HTTPError as exc:
-        if exc.code == 429:
+        if exc.code in (429, 500, 502, 503, 504, 529):  # busy, overloaded or a hiccup
+            raise BusyError(
+                "The AI that reads schedules is overloaded right now. Try again in a minute."
+            ) from exc
+        if exc.code in (401, 403):
             raise UnavailableError(
-                "The schedule reader is busy right now. Try again in a minute."
+                "The AI key was refused. Check the server's AI key setting."
             ) from exc
         raise UnavailableError(
             f"The schedule reader couldn't read this file (error {exc.code}). Try again later."
         ) from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise UnavailableError(
-            "Couldn't reach the schedule reader. Try again in a minute."
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        # Includes a slow answer (timeout) and a dropped connection.
+        raise BusyError(
+            "The AI that reads schedules didn't answer in time. Try again in a minute."
         ) from exc
 
 
@@ -133,14 +159,27 @@ def gemini_shape(shape: dict) -> dict:
 class GeminiReader:
     name = "gemini"
 
-    def __init__(self, api_key: str, model: str = GEMINI_MODEL, post: Post = post_json):
+    def __init__(
+        self,
+        api_key: str,
+        model: str = GEMINI_MODEL,
+        post: Post = post_json,
+        fallback: str | None = GEMINI_FALLBACK_MODEL,
+    ):
         self.api_key, self.model, self.post = api_key, model, post
+        self.fallback = fallback if fallback and fallback != model else None
 
     def read(self, document: bytes, media_type: str, roles: list[str]) -> dict:
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.model}:generateContent"
-        )
+        """Ask the main model; if it's busy or slow, ask the fallback once."""
+        try:
+            return self._read(self.model, document, media_type, roles)
+        except BusyError:
+            if self.fallback is None:
+                raise
+            return self._read(self.fallback, document, media_type, roles)
+
+    def _read(self, model: str, document: bytes, media_type: str, roles: list[str]) -> dict:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         body = {
             "systemInstruction": {"parts": [{"text": instructions(roles)}]},
             "contents": [{
@@ -224,19 +263,121 @@ class ClaudeReader:
         )
 
 
-# Choosing one from the settings
+# OpenAI
+
+def strict_schema(shape: dict) -> dict:
+    """OpenAI's strict JSON Schema: every field listed, nothing extra allowed."""
+    converted = json_schema(shape)
+
+    def tighten(node: dict) -> dict:
+        if "properties" in node:
+            node["properties"] = {k: tighten(v) for k, v in node["properties"].items()}
+            node["required"] = list(node["properties"])
+            node["additionalProperties"] = False
+        if "items" in node:
+            node["items"] = tighten(node["items"])
+        return node
+
+    return tighten(converted)
+
+
+class OpenAIReader:
+    name = "openai"
+
+    def __init__(self, api_key: str, model: str = OPENAI_MODEL, post: Post = post_json):
+        self.api_key, self.model, self.post = api_key, model, post
+
+    def read(self, document: bytes, media_type: str, roles: list[str]) -> dict:
+        data = f"data:{media_type};base64,{base64.b64encode(document).decode()}"
+        if media_type == "application/pdf":
+            attached = {"type": "input_file", "filename": "schedule.pdf", "file_data": data}
+        else:
+            attached = {"type": "input_image", "image_url": data, "detail": "high"}
+        body = {
+            "model": self.model,
+            "instructions": instructions(roles),
+            "input": [{
+                "role": "user",
+                "content": [attached, {"type": "input_text", "text": "Read this schedule."}],
+            }],
+            "reasoning": {"effort": "minimal"},
+            "text": {"format": {
+                "type": "json_schema",
+                "name": "schedule_reading",
+                "schema": strict_schema(READING_SHAPE),
+                "strict": True,
+            }},
+        }
+        reply = self.post(
+            "https://api.openai.com/v1/responses",
+            {"Authorization": f"Bearer {self.api_key}"},
+            body,
+        )
+        try:
+            for item in reply["output"]:
+                if item.get("type") == "message":
+                    for part in item.get("content", []):
+                        if part.get("type") == "output_text":
+                            return json.loads(part["text"])
+        except (KeyError, TypeError, json.JSONDecodeError) as exc:
+            raise UnavailableError(
+                "The schedule reader gave an answer ShiftSense couldn't use. Try again."
+            ) from exc
+        raise UnavailableError(
+            "The schedule reader gave an answer ShiftSense couldn't use. Try again."
+        )
+
+
+# Several providers in order
+
+class ChainReader:
+    """Ask each reader in turn until one answers. Used for "openai,gemini" and similar."""
+
+    def __init__(self, readers: list[ScheduleReader]):
+        self.readers = readers
+        self.name = ",".join(reader.name for reader in readers)
+
+    def read(self, document: bytes, media_type: str, roles: list[str]) -> dict:
+        last: UnavailableError | None = None
+        for reader in self.readers:
+            try:
+                return reader.read(document, media_type, roles)
+            except UnavailableError as exc:  # busy, down, out of credit or a bad key
+                last = exc
+        assert last is not None
+        raise last
+
+
+# Choosing from the settings
+
+PROVIDERS = ("openai", "gemini", "claude")
+
 
 def configured_reader() -> ScheduleReader:
-    provider = os.environ.get("SHIFTSENSE_AI_PROVIDER", "gemini").strip().lower()
-    model = os.environ.get("SHIFTSENSE_AI_MODEL", "").strip()
-    if provider == "gemini":
-        key = os.environ.get("GEMINI_API_KEY", "").strip()
-        if key:
-            return GeminiReader(key, model or GEMINI_MODEL)
-    elif provider == "claude":
-        key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-        if key:
-            return ClaudeReader(key, model or CLAUDE_MODEL)
-    else:
-        raise UnavailableError(f'Unknown SHIFTSENSE_AI_PROVIDER "{provider}".')
-    raise UnavailableError("Schedule import isn't set up on this server yet (no AI key).")
+    names = [n.strip().lower() for n in os.environ.get("SHIFTSENSE_AI_PROVIDER", "gemini").split(",")]
+    names = [n for n in names if n]
+    unknown = [n for n in names if n not in PROVIDERS]
+    if unknown:
+        raise UnavailableError(f'Unknown SHIFTSENSE_AI_PROVIDER "{unknown[0]}".')
+
+    first_model = os.environ.get("SHIFTSENSE_AI_MODEL", "").strip()
+    readers: list[ScheduleReader] = []
+    for name in names:
+        model = first_model if not readers else ""
+        if name == "openai" and (key := os.environ.get("OPENAI_API_KEY", "").strip()):
+            readers.append(OpenAIReader(key, model or OPENAI_MODEL))
+        elif name == "gemini" and (key := os.environ.get("GEMINI_API_KEY", "").strip()):
+            fallback = os.environ.get("SHIFTSENSE_AI_FALLBACK_MODEL", GEMINI_FALLBACK_MODEL).strip()
+            readers.append(GeminiReader(
+                key,
+                model or GEMINI_MODEL,
+                # With several providers, the next provider is the fallback (and the
+                # whole try stays inside the dashboard's 2-minute wait).
+                fallback=None if len(names) > 1 or fallback.lower() in ("", "none") else fallback,
+            ))
+        elif name == "claude" and (key := os.environ.get("ANTHROPIC_API_KEY", "").strip()):
+            readers.append(ClaudeReader(key, model or CLAUDE_MODEL))
+
+    if not readers:
+        raise UnavailableError("Schedule import isn't set up on this server yet (no AI key).")
+    return readers[0] if len(readers) == 1 else ChainReader(readers)

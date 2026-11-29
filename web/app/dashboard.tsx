@@ -15,9 +15,11 @@ import {
   type RepairOption,
   type Restaurant,
   type RiskReport,
+  type SavedImport,
   type Schedule,
   type Shift,
   type Template,
+  type Unplaced,
   type User,
   serverDown,
 } from "@/lib/api";
@@ -26,6 +28,7 @@ import { addDays, formatDate, formatDay, shiftCount, showTime, thisMonday } from
 import { AuthScreen } from "./auth";
 import { Checklist, EmptyWeek, SaveTemplate } from "./getting-started";
 import { SetupScreen } from "./setup";
+import { ImportPanel } from "./import";
 import { ShiftEditor } from "./shift-editor";
 import { StaffPage } from "./staff";
 
@@ -51,7 +54,17 @@ type Proposal = { calledOut: Selection; report: OptionsReport; selected: number 
 type Preview = { draft: Schedule };
 
 /** A whole-week update (or a first schedule) waiting for approval. */
-type Update = { draft: Schedule; first: boolean };
+type Update = { draft: Schedule; first: boolean; upload?: Upload };
+
+/** A draft made from an uploaded schedule: its file, and who couldn't be placed and why. */
+type Upload = {
+  restaurantId: number;
+  week: string;
+  file: string;
+  unplaced: Unplaced[];
+  fromFile: Assignment[]; // who was placed from the file, to tell who Fill added
+  stuck?: boolean; // Fill found nobody for the empty seats; offer it again after staff changes
+};
 
 /** The shift form: adding one, or editing one. */
 type Editing = { shift?: Shift };
@@ -75,6 +88,12 @@ export function Dashboard() {
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [update, setUpdate] = useState<Update | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [importing, setImporting] = useState(false); // the photo/PDF import panel
+  // An uploaded schedule's draft waiting to be published. Kept while visiting the Staff
+  // tab (to set a new person's hours, say) and shown again on coming back.
+  const [pendingUpload, setPendingUpload] = useState<{ draftId: number; upload: Upload } | null>(
+    null,
+  );
   const [risk, setRisk] = useState<RiskReport | null>(null);
   // An explanation on screen: why a repair failed, or why a red name is red.
   const [why, setWhy] = useState<{
@@ -185,12 +204,26 @@ export function Dashboard() {
     };
   }, [restaurantId, week, reloads, tab]);
 
+  useEffect(() => {
+    if (!pendingUpload || update || !data || restaurantId === null) return;
+    const { draftId, upload } = pendingUpload;
+    if (upload.restaurantId !== restaurantId || upload.week !== week) return;
+    api
+      .schedule(restaurantId, draftId)
+      .then((draft) => {
+        if (draft.status === "draft") setUpdate({ draft, first: true, upload });
+        else setPendingUpload(null);
+      })
+      .catch(() => setPendingUpload(null));
+  }, [pendingUpload, update, data, restaurantId, week]);
+
   function changeView(update: () => void) {
     update();
     setSelection(null);
     setProposal(null);
     setUpdate(null);
     setEditing(null);
+    setImporting(false);
     setSavingTemplate(false);
     setRisk(null);
     setWhy(null);
@@ -390,6 +423,7 @@ export function Dashboard() {
     try {
       const published = await api.publish(restaurantId, update.draft, acceptShortages);
       setUpdate(null);
+      setPendingUpload(null);
       setNotice(`Revision ${published.revision_number} is now live.`);
       setReloads((n) => n + 1);
     } catch (e) {
@@ -413,6 +447,86 @@ export function Dashboard() {
       setNotice(await action());
       setSavingTemplate(false);
       setReloads((n) => n + 1);
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** After "Add to my week": the shifts are in; show the draft with the named people. */
+  async function imported(saved: SavedImport, file: string) {
+    setImporting(false);
+    setError(null);
+    const added: string[] = [];
+    if (saved.staff_added.length > 0) added.push(saved.staff_added.join(", "));
+    if (saved.roles_added.length > 0)
+      added.push(
+        `the role${saved.roles_added.length > 1 ? "s" : ""} ${saved.roles_added.join(", ")}`,
+      );
+    const also = added.length > 0 ? `, and added ${added.join(" and ")}` : "";
+    const hours =
+      saved.staff_added.length > 0
+        ? ` New staff need working hours (Staff tab) before they can be scheduled.`
+        : "";
+    const tip = " Tip: save this week as a template to reuse it.";
+    setReloads((n) => n + 1);
+
+    if (saved.schedule_id !== null && restaurantId !== null) {
+      try {
+        const draft = await api.schedule(restaurantId, saved.schedule_id);
+        const upload: Upload = {
+          restaurantId,
+          week,
+          file,
+          unplaced: saved.unplaced,
+          fromFile: draft.assignments,
+        };
+        setPendingUpload({ draftId: draft.id, upload });
+        setUpdate({ draft, first: true, upload });
+        setNotice(
+          `Added ${shiftCount(saved.shifts.length)} from ${file}${also}. Check the schedule below, ` +
+            `fill any empty seats, then publish.${hours}${tip}`,
+        );
+      } catch (e) {
+        setError((e as ApiError).message);
+      }
+      return;
+    }
+    setNotice(
+      `Added ${shiftCount(saved.shifts.length)} from ${file}${also}. ` +
+        (saved.not_saved ?? "Click Create schedule to staff them.") +
+        hours +
+        tip,
+    );
+  }
+
+  /** Fill an uploaded draft's empty seats, keeping everyone placed from the file. */
+  async function fillSeats() {
+    if (!update || restaurantId === null) return;
+    setBusy("Filling empty seats…");
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api.fillDraft(restaurantId, update.draft.id);
+      const stuck = (u: Update): Update => ({
+        ...u,
+        upload: u.upload && { ...u.upload, stuck: true },
+      });
+      if (!result.schedule) {
+        setUpdate(stuck(update));
+        return;
+      }
+      const filled = totalMissing(update.draft) - totalMissing(result.schedule);
+      const next = filled > 0 ? { ...update, draft: result.schedule } : stuck(update);
+      setUpdate(next);
+      // Remembered for coming back from the Staff tab: Fill is offered again there.
+      if (next.upload)
+        setPendingUpload({ draftId: next.draft.id, upload: { ...next.upload, stuck: false } });
+      if (filled > 0)
+        setNotice(
+          `Filled ${filled} empty seat${filled === 1 ? "" : "s"}. Everyone from your file stayed where they were.`,
+        );
     } catch (e) {
       setError((e as ApiError).message);
     } finally {
@@ -818,11 +932,28 @@ export function Dashboard() {
               published={data.schedule}
               shifts={data.shifts}
               onApprove={publishUpdate}
-              onDiscard={() => setUpdate(null)}
+              onFill={fillSeats}
+              onDiscard={() => {
+                setUpdate(null);
+                setPendingUpload(null);
+              }}
             />
           )}
 
-          {data && data.shifts.length === 0 && !editing && !busy && (
+          {importing && restaurantId !== null && !busy && (
+            <ImportPanel
+              restaurantId={restaurantId}
+              week={week}
+              onSaved={imported}
+              onClose={() => setImporting(false)}
+              onAddByHand={() => {
+                setImporting(false);
+                setEditing({});
+              }}
+            />
+          )}
+
+          {data && data.shifts.length === 0 && !editing && !importing && !busy && (
             <EmptyWeek
               lastWeekShifts={data.lastWeekShifts}
               templates={data.templates}
@@ -830,6 +961,11 @@ export function Dashboard() {
                 setNotice(null);
                 setError(null);
                 setEditing({});
+              }}
+              onImport={() => {
+                setNotice(null);
+                setError(null);
+                setImporting(true);
               }}
               onCopyLastWeek={copyLastWeek}
               onUseTemplate={useTemplate}
@@ -918,16 +1054,18 @@ function UpdatePanel({
   published,
   shifts,
   onApprove,
+  onFill,
   onDiscard,
 }: {
   update: Update;
   published: Schedule | null;
   shifts: Shift[];
   onApprove: (acceptShortages: boolean) => void;
+  onFill: () => void;
   onDiscard: () => void;
 }) {
   const [acceptShortages, setAcceptShortages] = useState(false);
-  const { draft, first } = update;
+  const { draft, first, upload } = update;
   const missing = totalMissing(draft);
   const names = nameLookup(draft, ...(published ? [published] : []));
   const changes = draft.changes ?? [];
@@ -936,14 +1074,48 @@ function UpdatePanel({
   return (
     <div className="mb-4 rounded-lg border border-sky-300 bg-sky-50 p-4 text-sm">
       <h2 className="mb-1 font-semibold">
-        {first
-          ? `New schedule: ${draft.assignments.length} assignments`
-          : `${changes.length} change${changes.length === 1 ? "" : "s"} to bring the week up to date`}
+        {upload
+          ? `Your schedule from ${upload.file}: ${draft.assignments.length} people placed`
+          : first
+            ? `New schedule: ${draft.assignments.length} assignments`
+            : `${changes.length} change${changes.length === 1 ? "" : "s"} to bring the week up to date`}
       </h2>
+      {upload && upload.unplaced.length > 0 && (
+        <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+          <p className="font-medium">Not placed from your file</p>
+          <ul className="mt-1 space-y-0.5">
+            {upload.unplaced.map((u, i) => {
+              const shift = byShift.get(u.shift_id);
+              // Whoever Fill put in this seat: there now, but not placed from the file.
+              const fillers = draft.assignments.filter(
+                (a) =>
+                  a.shift_id === u.shift_id &&
+                  a.role === u.role &&
+                  !upload.fromFile.some(
+                    (f) => f.shift_id === a.shift_id && f.employee_id === a.employee_id,
+                  ),
+              );
+              return (
+                <li key={i}>
+                  {shift ? shiftName(shift) : "A shift"} ({u.role}): {u.reason}
+                  {fillers.length > 0 && (
+                    <span className="font-medium text-emerald-800">
+                      {" "}
+                      Filled by {fillers.map((a) => a.employee_name).join(", ")}.
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       <p className="mb-3 text-slate-600">
-        {first
-          ? "Shown in the grid below. Nothing is live until you publish."
-          : "Picked to change as little as possible. Shown in the grid below."}
+        {upload
+          ? "Shown in the grid below, with the people from your file. Nothing is live until you publish."
+          : first
+            ? "Shown in the grid below. Nothing is live until you publish."
+            : "Picked to change as little as possible. Shown in the grid below."}
         {missing > 0 && ` Still ${missing} position(s) short.`}
       </p>
 
@@ -968,6 +1140,20 @@ function UpdatePanel({
       )}
 
       <div className="flex flex-wrap items-center gap-3">
+        {upload?.stuck && missing > 0 && (
+          <span className="text-slate-600">
+            No one can take {missing === 1 ? "the empty seat" : "the empty seats"} right now. Give
+            staff hours or the role on the Staff tab, then fill again.
+          </span>
+        )}
+        {upload && !upload.stuck && missing > 0 && (
+          <button
+            className="rounded-md border border-sky-700 bg-white px-3 py-1.5 font-medium text-sky-800 hover:bg-sky-100"
+            onClick={onFill}
+          >
+            Fill {missing} empty seat{missing === 1 ? "" : "s"}
+          </button>
+        )}
         {missing > 0 && (
           <label className="flex items-center gap-2">
             <input
