@@ -19,6 +19,7 @@ import {
   type Shift,
   type Template,
   type User,
+  serverDown,
 } from "@/lib/api";
 import { addDays, formatDate, formatDay, shiftCount, showTime, thisMonday } from "@/lib/dates";
 
@@ -87,15 +88,40 @@ export function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Who's logged in? Nobody: the login screen.
+  // Who's logged in? Nobody: the login screen. If the server doesn't answer
+  // (the free host sleeps when idle and takes up to a minute to wake), keep
+  // asking instead of showing the login screen to someone who is logged in.
+  const [waking, setWaking] = useState(false);
   useEffect(() => {
-    api
-      .me()
-      .then(setUser)
-      .catch((e: ApiError) => {
-        setUser(null);
-        if (e.status !== 401) setError(e.message);
-      });
+    let cancelled = false;
+    const startedAt = Date.now();
+    async function ask() {
+      while (!cancelled) {
+        try {
+          const me = await api.me();
+          if (!cancelled) {
+            setWaking(false);
+            setUser(me);
+          }
+          return;
+        } catch (e) {
+          const err = e as ApiError;
+          if (cancelled) return;
+          if (!serverDown(err) || Date.now() - startedAt > 120_000) {
+            setWaking(false);
+            setUser(null);
+            if (err.status !== 401) setError(err.message);
+            return;
+          }
+          setWaking(true);
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+        }
+      }
+    }
+    ask();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Once logged in, open on your restaurant: the newest one that isn't a demo.
@@ -193,7 +219,7 @@ export function Dashboard() {
   /** Simulate a call-out for every assignment and mark the risky ones. */
   async function checkRisk() {
     if (restaurantId === null) return;
-    setBusy("Simulating a call-out for every shift…");
+    setBusy("Simulating a call-out for every shift… This can take up to a minute.");
     setError(null);
     setNotice(null);
     setWhy(null);
@@ -523,7 +549,16 @@ export function Dashboard() {
   const reviewing = proposal !== null || update !== null;
 
   if (user === undefined) {
-    return <p className="p-10 text-center text-sm text-slate-500">Loading…</p>;
+    return waking ? (
+      <div className="mx-auto max-w-sm p-10 text-center text-sm text-slate-600" role="status">
+        <p className="font-medium text-slate-800">Starting ShiftSense…</p>
+        <p className="mt-2">
+          The free server sleeps when nobody&apos;s using it. Waking it up can take up to a minute.
+        </p>
+      </div>
+    ) : (
+      <p className="p-10 text-center text-sm text-slate-500">Loading…</p>
+    );
   }
   if (user === null || signingUp) {
     return (

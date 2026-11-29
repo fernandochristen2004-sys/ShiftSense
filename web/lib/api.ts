@@ -84,13 +84,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       throw new ApiError(
         response.status,
         "server",
-        "The ShiftSense server didn't answer. Is uvicorn running?",
+        "ShiftSense didn't answer in time. The server may be starting up: try again in a minute.",
       );
     }
     throw new ApiError(response.status, "error", `Request failed (${response.status}).`);
   }
   if (response.status === 204) return undefined as T; // no content
   return response.json() as Promise<T>;
+}
+
+/** No answer or a server error: worth retrying, the session may be fine. */
+export function serverDown(e: ApiError): boolean {
+  return e.status === 0 || e.status >= 500;
 }
 
 /** Why a call-out can't be covered: one entry per gap nobody can fill. */

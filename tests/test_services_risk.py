@@ -4,7 +4,10 @@ from datetime import date, datetime, timezone
 
 import pytest
 
+import services.risk as risk_module
+from optimizer.models import DateTimeShift, Employee, SchedulingPolicy, ShiftRequirement
 from services.demo import seed_demo_restaurant
+from services.direct_swap import DirectSwap
 from services.risk import callout_risk
 from services.scheduling import (
     cancel_absence,
@@ -131,3 +134,148 @@ def test_needs_a_published_schedule(db):
 
     with pytest.raises(LookupError, match="no published schedule"):
         callout_risk(db, demo.restaurant_id, MONDAY)
+
+
+# Speed: direct swaps and lighter simulations, with the same answers
+
+
+def _answers(report):
+    return [
+        (r.shift_id, r.employee_id, r.role, r.level, r.extra_missing, r.changes)
+        for r in report.risks
+    ]
+
+
+def test_the_shortcut_gives_the_solvers_answer_for_every_callout(db, published):
+    demo, _ = published
+
+    with_swaps = callout_risk(db, demo.restaurant_id, MONDAY)
+    solver_only = callout_risk(db, demo.restaurant_id, MONDAY, shortcut=False)
+
+    assert _answers(with_swaps) == _answers(solver_only)
+    assert [r.why for r in with_swaps.risks] == [r.why for r in solver_only.risks]
+
+
+def test_skipping_fairness_gives_the_same_answers(db, published, monkeypatch):
+    """Simulations skip the fairness stages; the full engine agrees on every call-out."""
+    demo, _ = published
+    light = callout_risk(db, demo.restaurant_id, MONDAY, shortcut=False)
+
+    # The full engine, fairness included, as the risk check used to run it.
+    monkeypatch.setattr(risk_module, "replace", lambda policy, **changes: policy)
+    full = callout_risk(db, demo.restaurant_id, MONDAY, shortcut=False)
+
+    assert _answers(light) == _answers(full)
+
+
+def test_swap_predictions_match_real_repairs(db, published):
+    """Call-outs answered by a direct swap, checked against a real recorded repair."""
+    demo, _ = published
+    report = callout_risk(db, demo.restaurant_id, MONDAY)
+    swaps = [r for r in report.risks if r.level == "covered"]
+    samples = [r for r in swaps if r.changes == 2][:3] + [r for r in swaps if r.changes > 2][:1]
+    assert samples
+
+    for risk in samples:
+        savepoint = db.begin_nested()
+        record_absence(db, demo.restaurant_id, risk.employee_id, risk.shift_id)
+        outcome = repair_published(db, demo.restaurant_id, MONDAY, deterministic=True)
+        assert outcome.schedule is not None
+        assert sum(s["missing"] for s in outcome.schedule.shortages) == report.baseline_missing
+        assert outcome.schedule.assignment_changes == risk.changes
+        savepoint.rollback()
+
+
+def test_no_shortcut_once_the_week_already_needs_changes(db, published, monkeypatch):
+    """With a call-out recorded, swaps aren't provably optimal, so the solver answers."""
+    demo, _ = published
+    report = callout_risk(db, demo.restaurant_id, MONDAY)
+    covered = next(r for r in report.risks if r.level == "covered")
+    record_absence(db, demo.restaurant_id, covered.employee_id, covered.shift_id)
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the shortcut must not be used")
+
+    monkeypatch.setattr(risk_module, "DirectSwap", refuse)
+    after = callout_risk(db, demo.restaurant_id, MONDAY)
+    assert after.risks
+
+
+START = datetime(2026, 11, 23, 9, tzinfo=timezone.utc)
+END = datetime(2026, 11, 23, 17, tzinfo=timezone.utc)
+COOK_SHIFT = DateTimeShift(
+    id=1, starts_at=START, ends_at=END, requirements=(ShiftRequirement(skill="cook", count=1),)
+)
+
+
+def _person(employee_id, skill, available=True):
+    return Employee(
+        id=employee_id,
+        name=f"Person {employee_id}",
+        skills=frozenset({skill}),
+        max_hours=40,
+        datetime_availability=((START, END),) if available else (),
+    )
+
+
+def test_a_swap_is_one_change_off_and_one_on():
+    swap = DirectSwap(
+        [_person(1, "cook"), _person(2, "cook")],
+        [COOK_SHIFT],
+        SchedulingPolicy(),
+        {1: {"cook": [1]}},
+    )
+    assert swap.find({1: [1]}, employee_id=1) == 2
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        _person(2, "server"),  # wrong role
+        _person(2, "cook", available=False),  # not available
+    ],
+)
+def test_no_swap_when_nobody_else_can_work(other):
+    swap = DirectSwap([_person(1, "cook"), other], [COOK_SHIFT], SchedulingPolicy(), {1: {"cook": [1]}})
+
+    assert swap.find({1: [1]}, employee_id=1) is None
+
+
+def test_no_swap_past_someones_max_hours():
+    tired = Employee(
+        id=2, name="Tired", skills=frozenset({"cook"}), max_hours=4,
+        datetime_availability=((START, END),),
+    )
+    swap = DirectSwap([_person(1, "cook"), tired], [COOK_SHIFT], SchedulingPolicy(), {1: {"cook": [1]}})
+
+    assert swap.find({1: [1]}, employee_id=1) is None
+
+
+# How many solver threads the server gets
+
+
+@pytest.mark.parametrize(
+    "files, expected",
+    [
+        ({"cpu.max": "10000 100000\n"}, 0.1),  # Render's free plan: a tenth of a CPU
+        ({"cpu.max": "200000 100000\n"}, 2.0),
+        ({"cpu.max": "max 100000\n"}, None),
+        ({"cpu/cpu.cfs_quota_us": "50000", "cpu/cpu.cfs_period_us": "100000"}, 0.5),
+        ({"cpu/cpu.cfs_quota_us": "-1", "cpu/cpu.cfs_period_us": "100000"}, None),
+        ({}, None),
+    ],
+)
+def test_reads_the_containers_cpu_limit(tmp_path, files, expected):
+    for name, content in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(content)
+
+    assert risk_module.cpu_limit(tmp_path) == expected
+
+
+@pytest.mark.parametrize("limit, cores, expected", [(0.1, 8, 1), (2.5, 8, 2), (None, 4, 4), (None, 32, 8)])
+def test_threads_follow_the_cpu_limit(monkeypatch, limit, cores, expected):
+    monkeypatch.setattr(risk_module, "cpu_limit", lambda: limit)
+    monkeypatch.setattr(risk_module.os, "cpu_count", lambda: cores)
+
+    assert risk_module.default_workers() == expected

@@ -5,14 +5,18 @@ out (off for the rest of the day, like a real call-out) and ask the engine for
 the best repair. The result says, before anything goes wrong, which call-outs
 the restaurant can absorb and which would leave it short.
 
-Each simulation is an independent repair, so they run in parallel threads.
-OR-Tools releases Python's GIL while solving, so threads use every CPU core.
+Most call-outs are covered by a direct swap; those are answered without the
+solver (services.direct_swap explains why the answer is the same). The rest are
+independent repairs, run in parallel threads: OR-Tools releases Python's GIL
+while solving, so threads use every CPU core the server actually has.
 """
 
+import math
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
+from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -23,6 +27,7 @@ from optimizer.models import ScheduleResult
 from services.callouts import exclusions_for_callouts, merge_exclusions
 from services.explanations import CalloutExplanation, explain_exclusions
 from services.loading import WeekInputs, load_restaurant, load_week
+from services.direct_swap import DirectSwap
 from services.scheduling import current_published, full_original_schedule, week_callouts
 from services.weeks import week_bounds
 
@@ -59,11 +64,41 @@ def _missing(result: ScheduleResult) -> int:
     return sum(shortage.missing for shortage in result.shortages)
 
 
+def cpu_limit(cgroup: Path = Path("/sys/fs/cgroup")) -> float | None:
+    """CPUs this container may use (its cgroup quota), or None if unlimited.
+
+    os.cpu_count() reports the host's cores even when a hosting plan allows a
+    fraction of one, so threads sized from it would only fight each other.
+    """
+    try:
+        quota, period = (cgroup / "cpu.max").read_text().split()  # cgroup v2
+        return None if quota == "max" else int(quota) / int(period)
+    except (OSError, ValueError):
+        pass
+    try:  # cgroup v1
+        quota = int((cgroup / "cpu" / "cpu.cfs_quota_us").read_text())
+        period = int((cgroup / "cpu" / "cpu.cfs_period_us").read_text())
+        return quota / period if quota > 0 else None
+    except (OSError, ValueError):
+        return None
+
+
+def default_workers() -> int:
+    cores = os.cpu_count() or 1
+    limit = cpu_limit()
+    if limit is not None:
+        cores = min(cores, max(1, math.floor(limit)))
+    return min(8, cores)
+
+
 def _repair(inputs: WeekInputs, original, excluded) -> ScheduleResult:
+    # The report only uses how short the week ends up and how many changes
+    # the repair needs. The solver settles both before fairness (its last
+    # priority), so fairness is switched off here: same numbers, less work.
     return engine.repair(
         employees=inputs.employees,
         shifts=inputs.shifts,
-        policy=inputs.policy,
+        policy=replace(inputs.policy, fairness_enabled=False),
         original_schedule=original,
         outside_assignments=inputs.outside_assignments,
         excluded_assignments=excluded or None,
@@ -77,11 +112,13 @@ def callout_risk(
     restaurant_id: int,
     week_start: date,
     max_workers: int | None = None,
+    shortcut: bool = True,
 ) -> RiskReport:
     """Simulate a call-out for every assignment in the week's published schedule.
 
     Call-outs already recorded for the week are taken into account, and people
     already called out of a shift are skipped. Nothing is saved.
+    shortcut=False runs the solver for every call-out (tests compare the two).
     """
     restaurant = load_restaurant(session, restaurant_id)
     period_start, period_end = week_bounds(week_start, ZoneInfo(restaurant.timezone))
@@ -128,12 +165,46 @@ def callout_risk(
         )
     baseline_missing = _missing(baseline)
 
-    workers = max_workers or min(8, os.cpu_count() or 1)
+    # Direct swaps are only provably optimal when the baseline changed nothing
+    # and the solver proved every stage optimal (see services.direct_swap).
+    direct_swap = None
+    if (
+        shortcut
+        and baseline.assignment_changes == 0
+        and not baseline.validation_errors
+        and baseline.stage_statuses
+        and all(status == "OPTIMAL" for status in baseline.stage_statuses.values())
+    ):
+        direct_swap = DirectSwap(
+            employees=inputs.employees,
+            shifts=inputs.shifts,
+            policy=inputs.policy,
+            baseline=baseline.assignments,
+            outside_assignments=inputs.outside_assignments,
+            scheduling_timezone=inputs.timezone,
+        )
+
+    swaps: dict[tuple[int, str, int], int] = {}
+    if direct_swap is not None:
+        for candidate in candidates:
+            changes = direct_swap.find(excluded_with(candidate), candidate[2])
+            if changes is not None:
+                swaps[candidate] = changes
+
+    hard = [candidate for candidate in candidates if candidate not in swaps]
+    workers = max_workers or default_workers()
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(simulate, candidates))
+        solved = dict(zip(hard, pool.map(simulate, hard)))
 
     risks = []
-    for (shift_id, role, employee_id), result in zip(candidates, results):
+    for shift_id, role, employee_id in candidates:
+        candidate = (shift_id, role, employee_id)
+        if candidate in swaps:
+            risks.append(
+                CalloutRisk(shift_id, employee_id, role, "covered", 0, swaps[candidate])
+            )
+            continue
+        result = solved[candidate]
         if result.assignments is None:
             why = explain_exclusions(
                 inputs, original, excluded_with((shift_id, role, employee_id))
