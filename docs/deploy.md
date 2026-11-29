@@ -73,3 +73,32 @@ paid instance type removes both, with no code changes.
   new guest starts, so the free database doesn't fill up.
 - To make the API always on and faster: Render → your service → **Settings →
   Instance type → Starter**. Switch back to Free the same way.
+
+## Schedule import (AI)
+
+Importing a schedule from a photo or PDF uses an AI model to read the file.
+It's off until the API has a key; everything else works without one.
+
+1. Get a free Gemini API key at aistudio.google.com: **Get API key** →
+   **Create API key**. No card needed. Keep it secret.
+2. Render → your service → **Environment** → add:
+
+   | Name | Value |
+   |---|---|
+   | `GEMINI_API_KEY` | the key |
+
+   Save; Render restarts the API with it.
+
+Optional settings (Render → Environment):
+
+| Name | Default | What it does |
+|---|---|---|
+| `SHIFTSENSE_AI_PROVIDER` | `gemini` | `claude` to use Claude instead (then set `ANTHROPIC_API_KEY`) |
+| `SHIFTSENSE_AI_MODEL` | `gemini-3.5-flash` / `claude-haiku-5-5` | A different model of the same provider |
+| `SHIFTSENSE_IMPORTS_PER_DAY` | `10` | Imports per account per 24 hours |
+| `SHIFTSENSE_GUEST_IMPORTS_PER_DAY` | `3` | Imports per demo guest per 24 hours |
+| `SHIFTSENSE_SITE_IMPORTS_PER_DAY` | `200` | Imports for the whole site per 24 hours |
+
+On Gemini's free tier Google may use uploads to improve its products, so
+the demo's sample schedules use made-up names. Uploaded files aren't stored
+by ShiftSense; only a record that an import happened (for the limits).

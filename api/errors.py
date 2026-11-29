@@ -7,7 +7,10 @@ dashboard can react to the code:
     409 conflict                clashes with existing data (e.g. a duplicate name)
     409 stale                   someone changed the schedule; reload
     409 shortages_not_accepted  ask the manager to confirm, then resend
+    413 too_large               an upload is bigger than allowed
     422 invalid                 the request breaks a rule
+    429 limit_reached           a usage limit is used up for now (e.g. AI imports per day)
+    503 unavailable             an outside service (the AI that reads schedules) is down
 """
 
 from collections.abc import Iterator
@@ -20,7 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.accounts import AuthError
-from services.errors import ConflictError
+from services.errors import ConflictError, LimitReachedError, TooLargeError, UnavailableError
 from services.scheduling import ShortagesNotAcceptedError, StaleScheduleError
 
 
@@ -43,6 +46,12 @@ def service_errors() -> Iterator[None]:
         raise error(409, "shortages_not_accepted", str(exc)) from exc
     except StaleScheduleError as exc:
         raise error(409, "stale", str(exc)) from exc
+    except LimitReachedError as exc:
+        raise error(429, "limit_reached", str(exc)) from exc
+    except UnavailableError as exc:
+        raise error(503, "unavailable", str(exc)) from exc
+    except TooLargeError as exc:
+        raise error(413, "too_large", str(exc)) from exc
     except (StaleDataError, IntegrityError) as exc:
         # Another request changed the same data at the same moment.
         raise error(

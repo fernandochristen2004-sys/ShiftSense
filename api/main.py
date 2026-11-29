@@ -21,6 +21,7 @@ from api.schemas import (
 )
 from api.auth import router as auth_router
 from api.errors import validation_error_handler
+from api.imports import router as imports_router
 from api.restaurants import router as restaurants_router
 from api.shifts import router as shifts_router
 from api.staff import router as staff_router
@@ -46,6 +47,7 @@ app.include_router(auth_router)
 app.include_router(restaurants_router)
 app.include_router(staff_router)
 app.include_router(shifts_router)
+app.include_router(imports_router)
 
 
 class HealthResponse(BaseModel):

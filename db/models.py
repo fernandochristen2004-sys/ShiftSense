@@ -559,3 +559,31 @@ class Membership(Base):
     created_at: Mapped[datetime] = _created_at()
 
     __table_args__ = (CheckConstraint("role IN ('owner', 'manager')", name="known_role"),)
+
+
+class ScheduleImport(Base):
+    """One schedule photo or PDF read by the AI. The file itself isn't kept.
+
+    Rows count toward the daily import limits; status says how it went.
+    """
+
+    __tablename__ = "schedule_imports"
+
+    id: Mapped[int] = _id()
+    restaurant_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("restaurants.id", ondelete="RESTRICT")
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    file_name: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'reading'"))
+    rows_found: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('reading', 'read', 'failed', 'saved')", name="known_status"
+        ),
+        Index("ix_schedule_imports_created_at", "created_at"),
+    )
