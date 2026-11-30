@@ -638,13 +638,33 @@ def test_weekly_rule_interval_overnight():
     )
 
 
-def test_weekly_rule_rejects_equal_times():
-    with pytest.raises(ValueError):
-        WeeklyAvailability(
-            weekday=0,
-            start_time=time(9, 0),
-            end_time=time(9, 0),
-        )
+def test_weekly_rule_with_equal_times_is_a_whole_day():
+    rule = WeeklyAvailability(weekday=0, start_time=time(0, 0), end_time=time(0, 0))
+
+    result = weekly_rule_interval(rule, date(2026, 11, 30), timezone.utc)
+
+    assert result == (
+        datetime(2026, 11, 30, 0, tzinfo=timezone.utc),
+        datetime(2026, 12, 1, 0, tzinfo=timezone.utc),
+    )
+
+
+def test_all_day_every_day_covers_a_shift_past_midnight():
+    employee = Employee(
+        id=1,
+        name="Alice",
+        skills=frozenset({"server"}),
+        max_hours=20,
+        weekly_availability=tuple(WeeklyAvailability(d, time(0), time(0)) for d in range(7)),
+    )
+    shift = DateTimeShift(
+        id=1,
+        starts_at=datetime(2026, 12, 4, 22, tzinfo=timezone.utc),
+        ends_at=datetime(2026, 12, 5, 2, tzinfo=timezone.utc),
+        requirements=(ShiftRequirement("server", 1),),
+    )
+
+    assert employee_is_available(employee, shift, timezone.utc)
 
 
 def test_overnight_weekly_availability_covers_next_day():

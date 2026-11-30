@@ -107,7 +107,6 @@ def test_replaces_weekly_hours_sorted_and_without_repeats(client, base, noor):
     "rule",
     [
         {"weekday": 7, "start_time": "10:00", "end_time": "12:00"},  # no such weekday
-        {"weekday": 0, "start_time": "10:00", "end_time": "10:00"},  # empty
         {"weekday": 0, "start_time": "10:00:30", "end_time": "12:00"},  # seconds
         {"weekday": 0, "start_time": "10:00"},  # missing end
     ],
@@ -119,6 +118,17 @@ def test_bad_weekly_rules_are_invalid_and_change_nothing(client, base, noor, rul
     response = client.put(_url(base, noor, "/weekly"), json={"rules": [good, rule]})
     assert response.status_code == 422
     assert len(client.get(_url(base, noor)).json()["weekly"]) == 1
+
+
+def test_equal_start_and_end_is_a_whole_day(client, base, noor):
+    response = client.put(_url(base, noor, "/weekly"), json={"rules": [
+        {"weekday": 0, "start_time": "00:00", "end_time": "00:00"},
+    ]})
+
+    assert response.status_code == 200, response.text
+    assert [(r["start_time"], r["end_time"]) for r in response.json()["weekly"]] == [
+        ("00:00:00", "00:00:00")
+    ]
 
 
 def test_weekly_hours_keep_date_exceptions(client, base, noor):

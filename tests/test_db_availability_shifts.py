@@ -82,11 +82,10 @@ def test_weekday_must_be_0_to_6(db, weekday):
     )))
 
 
-def test_empty_weekly_window_is_rejected(db):
+def test_equal_start_and_end_is_stored_as_a_whole_day(db):
     employee = _employee(db, _restaurant(db))
-    _rejected(db, lambda: db.add(AvailabilityRule(
-        employee_id=employee.id, weekday=0, start_time=time(9), end_time=time(9),
-    )))
+    db.add(AvailabilityRule(employee_id=employee.id, weekday=0, start_time=time(0), end_time=time(0)))
+    db.flush()  # allowed: 24 hours from the start
 
 
 def test_weekly_times_need_minute_precision(db):

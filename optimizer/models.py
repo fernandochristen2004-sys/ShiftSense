@@ -3,6 +3,12 @@ from datetime import datetime, time, date
 
 @dataclass(frozen=True)
 class WeeklyAvailability:
+    """Available every week on `weekday` from start to end, restaurant time.
+
+    An end earlier than the start crosses midnight (22:00-02:00). An end equal
+    to the start is a whole 24 hours from the start (00:00-00:00 = all day).
+    """
+
     weekday: int
     start_time: time
     end_time: time
@@ -39,10 +45,6 @@ class WeeklyAvailability:
                 "Weekly availability must have minute precision."
             )
 
-        if self.end_time == self.start_time:
-            raise ValueError(
-                "Weekly availability start and end cannot be equal."
-            )
 
 @dataclass(frozen=True)
 class AvailabilityException:

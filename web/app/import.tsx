@@ -404,8 +404,8 @@ function Check({
                   </li>
                 ))}
                 <li className="text-xs text-slate-500">
-                  New staff start with no working hours. Set them on the Team page so they can be
-                  scheduled.
+                  New staff start as available any time, up to 40 hours a week, so they&apos;re
+                  placed as in your file. Set days they can&apos;t work on the Team page.
                 </li>
               </ul>
             )}

@@ -409,7 +409,7 @@ function AvailabilityEditor({ restaurantId, person }: { restaurantId: number; pe
       <h3 className="mb-1 font-semibold">Weekly hours</h3>
       <p className="mb-3 text-xs text-slate-500">
         When {person.display_name} can work, every week. An end earlier than the start runs past
-        midnight (16:00 to 02:00).
+        midnight (16:00 to 02:00); the same start and end means all day (00:00 to 00:00).
       </p>
 
       {rules.length === 0 && (
@@ -614,8 +614,18 @@ function DaysOff({
 
 // Small pieces
 
-/** "Tue 06:00 → 15:00 · 9 h" under a row, in amber when it looks like an AM/PM slip. */
+/** "Tue 06:00 → 15:00 · 9 h" under a row, in amber when it looks like an AM/PM slip.
+ *  The same start and end means all day. */
 function WindowNote({ start, end, weekday }: { start: string; end: string; weekday: number }) {
+  if (start && end && hhmm(start) === hhmm(end)) {
+    // The same start and end is a whole day: 24 hours from the start.
+    return (
+      <p className="mt-0.5 pl-1 text-xs text-slate-500">
+        {WEEKDAYS[weekday]}: all day
+        {hhmm(start) === "00:00" ? "" : ` (24 h from ${showTime(start)})`}
+      </p>
+    );
+  }
   const window = describeWindow(start, end, weekday);
   if (!window) return null;
   const suspicious = window.hours === 0 || window.hours > LONG_HOURS;

@@ -151,12 +151,12 @@ class AvailabilityRule(Base):
     weekday: Mapped[int] = mapped_column(SmallInteger, comment="0 = Monday ... 6 = Sunday")
     start_time: Mapped[time] = mapped_column(Time, comment="Local wall-clock time")
     end_time: Mapped[time] = mapped_column(
-        Time, comment="Earlier than start_time means the window crosses midnight"
+        Time,
+        comment="Earlier than start_time crosses midnight; equal to it means 24 hours",
     )
 
     __table_args__ = (
         CheckConstraint("weekday between 0 and 6", name="weekday_range"),
-        CheckConstraint("start_time <> end_time", name="not_empty"),
         CheckConstraint(
             "extract(second from start_time) = 0 and extract(second from end_time) = 0",
             name="minute_precision",

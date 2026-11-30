@@ -243,15 +243,39 @@ def test_saving_places_the_named_people(client, base):
 
     assert response.status_code == 201, response.text
     body = response.json()
-    assert body["placed"] == 2 and body["schedule_id"] and body["not_saved"] is None
-    late = body["shifts"][1]["id"]
-    assert body["unplaced"] == [
-        {"shift_id": late, "role": "dish", "name": "Kofi",
-         "reason": "Kofi has no working hours set yet."}
-    ]
+    # Kofi is new: available any time, so he's placed on the overnight shift too.
+    assert body["placed"] == 3 and body["schedule_id"] and body["not_saved"] is None
+    assert body["unplaced"] == []
     draft = client.get(f"{base}/schedules/{body['schedule_id']}").json()
     assert draft["status"] == "draft"
-    assert sorted(a["employee_name"] for a in draft["assignments"]) == ["Priya", "Ravi"]
+    assert sorted(a["employee_name"] for a in draft["assignments"]) == ["Kofi", "Priya", "Ravi"]
+
+
+def test_new_staff_are_available_any_time_and_existing_staff_keep_their_hours(client, base):
+    import_id = _upload(client, base).json()["import_id"]
+    client.post(f"{base}/imports/{import_id}/save", json=_with_people())
+    staff = {e["display_name"]: e["id"] for e in client.get(f"{base}/employees").json()}
+
+    kofi = client.get(f"{base}/employees/{staff['Kofi']}/availability").json()
+    priya = client.get(f"{base}/employees/{staff['Priya']}/availability").json()
+
+    assert [(r["weekday"], r["start_time"], r["end_time"]) for r in kofi["weekly"]] == [
+        (d, "00:00:00", "00:00:00") for d in range(7)
+    ]
+    assert {(r["start_time"], r["end_time"]) for r in priya["weekly"]} == {("06:00:00", "23:59:00")}
+
+
+def test_an_existing_person_who_is_off_is_still_not_placed(client, base):
+    staff = {e["display_name"]: e["id"] for e in client.get(f"{base}/employees").json()}
+    client.put(f"{base}/employees/{staff['Ravi']}/availability/weekly", json={"rules": []})
+    import_id = _upload(client, base).json()["import_id"]
+
+    body = client.post(f"{base}/imports/{import_id}/save", json=_with_people()).json()
+
+    assert body["placed"] == 2
+    assert [(u["name"], u["reason"]) for u in body["unplaced"]] == [
+        ("Ravi", "Ravi hasn't said when they can work yet (Team page)."),
+    ]
 
 
 def test_without_names_there_is_no_draft(client, base):
@@ -274,7 +298,8 @@ def test_filling_the_empty_seats(client, base):
     filled = response.json()["schedule"]
     assert filled["based_on_id"] is None  # replaces the draft; nothing published yet
     names = sorted(a["employee_name"] for a in filled["assignments"])
-    assert names == ["Asha", "Priya", "Ravi"]  # Priya and Ravi kept, Asha fills the seat
+    # Priya, Ravi and Kofi kept (Kofi is new, so available any time); Asha fills the seat.
+    assert names == ["Asha", "Kofi", "Priya", "Ravi"]
 
 
 def test_filling_something_that_isnt_a_draft(client, base):

@@ -199,7 +199,7 @@ class _Checker:
             return f"Only {self._count(shift, role)} {role} needed here, so {name} wasn't added."
         if not employee_is_available(employee, shift, self.inputs.timezone):
             if not _has_hours(employee):
-                return f"{name} has no working hours set yet."
+                return f"{name} hasn't said when they can work yet (Team page)."
             return f"{name} isn't available then."
 
         own = [

@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from db import models as db
 from services.ai_reading import DAYS, ScheduleReader, configured_reader
+from services.availability import replace_weekly
 from services.errors import ConflictError, LimitReachedError, TooLargeError
 from services.loading import load_restaurant
 from services.placing import Placement, Wanted, place_people
@@ -380,6 +381,9 @@ def _list(value: object) -> list:
 
 # Step 2: saving what the person checked
 
+# Every day, all day (a start equal to the end is 24 hours).
+ANY_TIME = [(weekday, time(0, 0), time(0, 0)) for weekday in range(7)]
+
 @dataclass(frozen=True)
 class NewStaff:
     name: str
@@ -413,8 +417,12 @@ def save_import(
     (services.placing); the rest stay empty, with reasons.
 
     The import must be this restaurant's and not saved yet. The week must have
-    no shifts (409 otherwise), the same rule as copying a week. New staff start
-    with no working hours, so the solver won't schedule them until they're set.
+    no shifts (409 otherwise), the same rule as copying a week.
+
+    New staff start as available any time (every day, all day), the default
+    scheduling apps use: the file already shows them working, and they can say
+    when they can't on the Team page. People already on the staff list keep
+    the hours they have.
     """
     if not shifts:
         raise ValueError("There are no shifts to save. Add at least one row.")
@@ -446,13 +454,14 @@ def save_import(
                 raise ValueError("A new staff member needs a name.")
             if name.lower() in staff_names:
                 continue  # already there: don't make a second one
-            create_employee(
+            member = create_employee(
                 session,
                 restaurant_id,
                 display_name=name,
                 max_hours=person.max_hours,
                 skills=list(person.roles),
             )
+            replace_weekly(session, restaurant_id, member.employee.id, ANY_TIME)
             staff_names.add(name.lower())
             staff_added.append(name)
 

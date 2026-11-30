@@ -489,7 +489,7 @@ export function Dashboard() {
     const also = added.length > 0 ? `, and added ${added.join(" and ")}` : "";
     const hours =
       saved.staff_added.length > 0
-        ? ` New staff need working hours (Team page) before they can be scheduled.`
+        ? ` New people start as available any time: set days they can't work on the Team page.`
         : "";
     const tip = " Tip: save this week as a template to reuse it.";
     setReloads((n) => n + 1);
@@ -508,7 +508,7 @@ export function Dashboard() {
         setUpdate({ draft, first: true, upload });
         setNotice(
           `Added ${shiftCount(saved.shifts.length)} from ${file}${also}. Check the schedule below, ` +
-            `fill any empty seats, then publish.${hours}${tip}`,
+            `${saved.unplaced.length > 0 ? "fill any empty seats, " : ""}then publish.${hours}${tip}`,
         );
       } catch (e) {
         setError((e as ApiError).message);
@@ -1082,6 +1082,36 @@ export function Dashboard() {
 
 // Panels
 
+/** For each "not placed" line, what has happened to that seat since (after Fill):
+ *  the same person placed now, someone else in their place, or nothing yet.
+ *  Each person Fill added answers one line only. */
+function seatOutcomes(upload: Upload, assignments: Assignment[]): (string | null)[] {
+  const fromFile = new Set(upload.fromFile.map((a) => `${a.shift_id}|${a.employee_id}`));
+  const added = new Map<string, Assignment[]>(); // seat -> people Fill put there
+  for (const a of assignments) {
+    if (fromFile.has(`${a.shift_id}|${a.employee_id}`)) continue;
+    const seat = `${a.shift_id}|${a.role}`;
+    added.set(seat, [...(added.get(seat) ?? []), a]);
+  }
+  const outcomes: (string | null)[] = upload.unplaced.map(() => null);
+  // First the people who are now in the very seat they were missing from…
+  upload.unplaced.forEach((u, i) => {
+    const seat = added.get(`${u.shift_id}|${u.role}`) ?? [];
+    const same = seat.findIndex((a) => a.employee_name.toLowerCase() === u.name.toLowerCase());
+    if (same >= 0) {
+      outcomes[i] = "Placed now.";
+      seat.splice(same, 1);
+    }
+  });
+  // …then anyone else Fill put in a seat that's still unexplained.
+  upload.unplaced.forEach((u, i) => {
+    if (outcomes[i]) return;
+    const other = (added.get(`${u.shift_id}|${u.role}`) ?? []).shift();
+    if (other) outcomes[i] = `Filled by ${other.employee_name}.`;
+  });
+  return outcomes;
+}
+
 function CalloutPanel({
   selection,
   onConfirm,
@@ -1143,12 +1173,15 @@ function UpdatePanel({
   const names = nameLookup(draft, ...(published ? [published] : []));
   const changes = draft.changes ?? [];
   const byShift = new Map(shifts.map((s) => [s.id, s]));
+  const outcomes = upload ? seatOutcomes(upload, draft.assignments) : [];
 
   return (
     <div className="mb-4 rounded-lg border border-sky-300 bg-sky-50 p-4 text-sm">
       <h2 className="mb-1 font-semibold">
         {upload
-          ? `Your schedule from ${upload.file}: ${draft.assignments.length} people placed`
+          ? `Your schedule from ${upload.file}: ${upload.fromFile.length} ${
+              upload.fromFile.length === 1 ? "seat" : "seats"
+            } filled from your file`
           : first
             ? `New schedule: ${draft.assignments.length} assignments`
             : `${changes.length} change${changes.length === 1 ? "" : "s"} to bring the week up to date`}
@@ -1159,23 +1192,12 @@ function UpdatePanel({
           <ul className="mt-1 space-y-0.5">
             {upload.unplaced.map((u, i) => {
               const shift = byShift.get(u.shift_id);
-              // Whoever Fill put in this seat: there now, but not placed from the file.
-              const fillers = draft.assignments.filter(
-                (a) =>
-                  a.shift_id === u.shift_id &&
-                  a.role === u.role &&
-                  !upload.fromFile.some(
-                    (f) => f.shift_id === a.shift_id && f.employee_id === a.employee_id,
-                  ),
-              );
+              const outcome = outcomes[i];
               return (
                 <li key={i}>
                   {shift ? shiftName(shift) : "A shift"} ({u.role}): {u.reason}
-                  {fillers.length > 0 && (
-                    <span className="font-medium text-emerald-800">
-                      {" "}
-                      Filled by {fillers.map((a) => a.employee_name).join(", ")}.
-                    </span>
+                  {outcome && (
+                    <span className="font-medium text-emerald-800"> {outcome}</span>
                   )}
                 </li>
               );

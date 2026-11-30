@@ -204,8 +204,9 @@ def weekly_rule_interval(
 
     end_date = target_date
 
-    # Overnight availability ends on the following calendar day.
-    if rule.end_time < rule.start_time:
+    # Overnight availability ends on the following calendar day; an end equal
+    # to the start is a whole 24 hours.
+    if rule.end_time <= rule.start_time:
         end_date += timedelta(days=1)
 
     end = datetime.combine(

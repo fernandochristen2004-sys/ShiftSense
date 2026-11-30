@@ -108,7 +108,7 @@ def test_no_names_means_no_draft(db, week):
         ("Lunch Mon", "cook", ("Kofi",), '"Kofi" isn\'t on your staff list.'),
         ("Lunch Mon", "cook", ("Sam",), '"Sam" could be Sam Lee or Sam Perera. Choose who on the schedule.'),
         ("Lunch Mon", "cook", ("Sara",), "Sara doesn't have the cook role."),
-        ("Lunch Mon", "server", ("Omar",), "Omar has no working hours set yet."),
+        ("Lunch Mon", "server", ("Omar",), "Omar hasn't said when they can work yet (Team page)."),
         ("Lunch Mon", "server", ("Asha",), "Asha isn't available then."),
         ("Lunch Mon", "cook", ("Priya", "Ravi", "Sam Lee"), "Only 2 cook needed here, so Sam Lee wasn't added."),
         ("Dinner Mon", "dish", ("Ravi",), "This shift doesn't need a dish."),
