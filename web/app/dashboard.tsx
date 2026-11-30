@@ -88,7 +88,9 @@ export function Dashboard() {
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [update, setUpdate] = useState<Update | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [importing, setImporting] = useState(false); // the photo/PDF import panel
+  // The photo/PDF import panel, open for this week (null = closed). It belongs to that week:
+  // hidden on other weeks and on the Staff tab, back as it was on return.
+  const [importing, setImporting] = useState<string | null>(null);
   // An uploaded schedule's draft waiting to be published. Kept while visiting the Staff
   // tab (to set a new person's hours, say) and shown again on coming back.
   const [pendingUpload, setPendingUpload] = useState<{ draftId: number; upload: Upload } | null>(
@@ -223,7 +225,7 @@ export function Dashboard() {
     setProposal(null);
     setUpdate(null);
     setEditing(null);
-    setImporting(false);
+    setImporting(null);
     setSavingTemplate(false);
     setRisk(null);
     setWhy(null);
@@ -231,11 +233,15 @@ export function Dashboard() {
     setNotice(null);
   }
 
-  /** Schedule/Staff: like any view change, except an import in progress stays open. */
+  /** Schedule/Staff or another week: like any view change, but an open import stays open. */
+  function keepImport(update: () => void) {
+    const open = importing;
+    changeView(update);
+    if (open) setImporting(open);
+  }
+
   function switchTab(name: "schedule" | "staff") {
-    const keepImport = importing;
-    changeView(() => setTab(name));
-    if (keepImport) setImporting(true);
+    keepImport(() => setTab(name));
   }
 
   /** Clicking a name: red names explain first, others go straight to call-out. */
@@ -463,7 +469,7 @@ export function Dashboard() {
 
   /** After "Add to my week": the shifts are in; show the draft with the named people. */
   async function imported(saved: SavedImport, file: string) {
-    setImporting(false);
+    setImporting(null);
     setError(null);
     const added: string[] = [];
     if (saved.staff_added.length > 0) added.push(saved.staff_added.join(", "));
@@ -578,7 +584,7 @@ export function Dashboard() {
       setTab("schedule");
       setSetup(false);
     });
-    if (start === "upload") setImporting(true); // straight to the upload panel
+    if (start === "upload") setImporting(thisMonday()); // straight to the upload panel
   }
 
   function enterDemo(restaurant: Restaurant) {
@@ -778,7 +784,7 @@ export function Dashboard() {
             <div className="flex items-center rounded-md border border-slate-300 bg-white text-sm">
               <button
                 className="px-3 py-1.5 hover:bg-slate-100"
-                onClick={() => changeView(() => setWeek(addDays(week, -7)))}
+                onClick={() => keepImport(() => setWeek(addDays(week, -7)))}
                 aria-label="Previous week"
               >
                 ‹
@@ -786,7 +792,7 @@ export function Dashboard() {
               <span className="px-2">Week of {formatDate(week)}</span>
               <button
                 className="px-3 py-1.5 hover:bg-slate-100"
-                onClick={() => changeView(() => setWeek(addDays(week, 7)))}
+                onClick={() => keepImport(() => setWeek(addDays(week, 7)))}
                 aria-label="Next week"
               >
                 ›
@@ -817,6 +823,19 @@ export function Dashboard() {
           {error && <Banner tone="red">{error}</Banner>}
           {notice && <Banner tone="green">{notice}</Banner>}
           {busy && <Banner tone="slate">{busy}</Banner>}
+          {importing && importing !== week && (
+            <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+              <span>
+                You have an unfinished import for the week of {formatDate(importing)}.
+              </span>
+              <button
+                className="rounded-md border border-sky-700 px-2 py-0.5 text-xs text-sky-800 hover:bg-sky-100"
+                onClick={() => keepImport(() => setWeek(importing))}
+              >
+                Go back to it
+              </button>
+            </div>
+          )}
 
           {risk && !reviewing && !busy && data && (
             <RiskSummary report={risk} shifts={data.shifts} onClose={() => setRisk(null)} />
@@ -948,7 +967,7 @@ export function Dashboard() {
             />
           )}
 
-          {data && data.shifts.length === 0 && !editing && !importing && !busy && (
+          {data && data.shifts.length === 0 && !editing && importing !== week && !busy && (
             <EmptyWeek
               lastWeekShifts={data.lastWeekShifts}
               templates={data.templates}
@@ -960,7 +979,7 @@ export function Dashboard() {
               onImport={() => {
                 setNotice(null);
                 setError(null);
-                setImporting(true);
+                setImporting(week);
               }}
               onCopyLastWeek={copyLastWeek}
               onUseTemplate={useTemplate}
@@ -999,17 +1018,18 @@ export function Dashboard() {
         </>
       )}
 
-      {/* Kept mounted (just hidden) on the Staff tab, so an import in progress survives a
-          visit there: the rows read from the file and any edits stay put. */}
+      {/* Kept mounted (just hidden) on the Staff tab and other weeks, so an import in progress
+          survives a visit there: the rows read from the file and any edits stay put. */}
       {!setup && importing && restaurantId !== null && (
-        <div hidden={tab !== "schedule" || busy !== null}>
+        <div hidden={tab !== "schedule" || week !== importing || busy !== null}>
           <ImportPanel
+            key={importing} // a new import, for another week, starts fresh
             restaurantId={restaurantId}
-            week={week}
+            week={importing}
             onSaved={imported}
-            onClose={() => setImporting(false)}
+            onClose={() => setImporting(null)}
             onAddByHand={() => {
-              setImporting(false);
+              setImporting(null);
               setEditing({});
             }}
           />

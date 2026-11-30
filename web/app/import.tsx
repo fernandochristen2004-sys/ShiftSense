@@ -14,7 +14,7 @@ import {
   type ImportedShiftIn,
   type SavedImport,
 } from "@/lib/api";
-import { SHORT_DAYS, formatDate, shiftCount } from "@/lib/dates";
+import { LONG_HOURS, SHORT_DAYS, formatDate, shiftCount, showTime } from "@/lib/dates";
 
 const SAMPLES = [
   { file: "typed-schedule.png", label: "Typed sheet" },
@@ -35,6 +35,7 @@ type Row = {
   label: string;
   people: string; // comma-separated names
   aiProblems: string[]; // what the AI flagged; cleared once the row is edited
+  edited: boolean; // changed or added by the manager, not just as the AI read it
 };
 
 type Stage =
@@ -253,6 +254,7 @@ function Check({
   }, [restaurantId]);
 
   const problems = useMemo(() => rowProblems(rows), [rows]);
+  const warnings = useMemo(() => rowWarnings(rows), [rows]);
   const newRoles = useMemo(
     () => [...new Set(rows.map((r) => r.role).filter((r) => r && !roles.includes(r)))],
     [rows, roles],
@@ -262,7 +264,7 @@ function Check({
   const shifts = groupShifts(rows);
 
   function edit(key: number, change: Partial<Row>) {
-    setRows((all) => all.map((r) => (r.key === key ? { ...r, ...change, aiProblems: [] } : r)));
+    setRows((all) => all.map((r) => (r.key === key ? { ...r, ...change, aiProblems: [], edited: true } : r)));
   }
 
   async function save() {
@@ -286,12 +288,10 @@ function Check({
     }
   }
 
-  // A PDF page is tall and its text small, so it gets the full width above the rows;
-  // a photo fits beside them.
-  const pdf = isPdf(file, reading.file_name);
+  // The file gets the full width above the rows, so its writing is big enough to check.
   return (
-    <div className={pdf ? "space-y-4" : "grid gap-4 xl:grid-cols-[minmax(0,0.75fr)_minmax(0,2.6fr)]"}>
-      <Preview file={file} name={reading.file_name} wide={pdf} />
+    <div className="space-y-4">
+      <Preview file={file} name={reading.file_name} />
 
       <div className="min-w-0">
         <p className="mb-2 text-slate-600">
@@ -315,9 +315,13 @@ function Check({
             </thead>
             <tbody>
               {rows.map((row) => {
-                const mustFix = tried ? problems.get(row.key)! : [];
+                // Before "Add" is clicked only a too-long shift shows: it's usually an AM/PM slip
+                // made while editing, so it's worth saying straight away.
+                const all = problems.get(row.key)!;
+                const mustFix = tried ? all : all.filter((p) => p === tooLong(row));
                 const notes = [
                   ...row.aiProblems,
+                  ...warnings.get(row.key)!,
                   ...mustFix.filter((p) => !row.aiProblems.includes(p)),
                 ];
                 const flagged = notes.length > 0;
@@ -333,7 +337,7 @@ function Check({
                     onCopy={() =>
                       setRows((all) => {
                         const i = all.findIndex((r) => r.key === row.key);
-                        const copy = { ...row, key: nextKey(), aiProblems: [], people: "" };
+                        const copy = { ...row, key: nextKey(), aiProblems: [], edited: true, people: "" };
                         return [...all.slice(0, i + 1), copy, ...all.slice(i + 1)];
                       })
                     }
@@ -359,6 +363,7 @@ function Check({
                 label: "",
                 people: "",
                 aiProblems: [],
+                edited: true,
               },
             ])
           }
@@ -416,7 +421,7 @@ function Check({
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-3">
           {tried && blocking > 0 && (
             <span className="mr-auto text-amber-800">
-              Fix {blocking} highlighted row{blocking === 1 ? "" : "s"} to continue.
+              Fix the highlighted rows to continue.
             </span>
           )}
           <button className={secondary} onClick={onBack} disabled={saving}>
@@ -538,18 +543,18 @@ function RowView({
         </td>
         <td className="px-1.5 py-1">
           <input
-            className={field}
+            className={`${field} placeholder:italic placeholder:text-slate-400`}
             value={row.label}
-            placeholder="Lunch"
+            placeholder="No label"
             aria-label="Label"
             onChange={(e) => onChange({ label: e.target.value })}
           />
         </td>
         <td className="px-1.5 py-1">
           <input
-            className={field}
+            className={`${field} placeholder:italic placeholder:text-slate-400`}
             value={row.people}
-            placeholder="Priya, Ravi"
+            placeholder="No one yet"
             aria-label="People"
             onChange={(e) => onChange({ people: e.target.value })}
           />
@@ -589,16 +594,12 @@ function isPdf(file: Blob, name: string): boolean {
   return file.type === "application/pdf" || name.toLowerCase().endsWith(".pdf");
 }
 
-function Preview({ file, name, wide }: { file: Blob; name: string; wide: boolean }) {
+function Preview({ file, name }: { file: Blob; name: string }) {
   const url = useMemo(() => URL.createObjectURL(file), [file]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
 
   return (
-    <div
-      className={`rounded-lg border border-slate-200 bg-white p-2 ${
-        wide ? "" : "xl:sticky xl:top-4 xl:self-start"
-      }`}
-    >
+    <div className="rounded-lg border border-slate-200 bg-white p-2">
       <p className="mb-1 truncate text-xs text-slate-500">{name}</p>
       {isPdf(file, name) ? (
         <iframe
@@ -611,7 +612,7 @@ function Preview({ file, name, wide }: { file: Blob; name: string; wide: boolean
         <img
           src={url}
           alt={`${name} (your file)`}
-          className="max-h-[520px] w-full rounded object-contain"
+          className="mx-auto max-h-[560px] w-auto max-w-full rounded object-contain"
         />
       )}
     </div>
@@ -637,6 +638,7 @@ function fromReading(row: ImportReading["rows"][number]): Row {
     label: row.label ?? "",
     people: row.names.join(", "),
     aiProblems: row.problems.map(friendlier),
+    edited: false,
   };
 }
 
@@ -672,6 +674,7 @@ function rowProblems(rows: Row[]): Map<number, string[]> {
     if (row.day === "") list.push("Choose a day.");
     if (!row.start || !row.end) list.push("Fill in the start and end time.");
     else if (row.start === row.end) list.push("Start and end can't be the same.");
+    else if (tooLong(row)) list.push(tooLong(row)!);
     if (!row.role.trim()) list.push("Choose a role.");
     const count = Number(row.count);
     if (!Number.isInteger(count) || count < 1 || count > 50) list.push("Need must be 1 to 50.");
@@ -686,6 +689,98 @@ function rowProblems(rows: Row[]): Map<number, string[]> {
     problems.set(row.key, list);
   }
   return problems;
+}
+
+/**
+ * Things that look like a slip but might be meant, so they're highlighted without blocking
+ * the save. Unlike the AI's notes they're worked out from the row as it is now, so an edit
+ * that causes one shows it straight away.
+ */
+function rowWarnings(rows: Row[]): Map<number, string[]> {
+  // The usual times for each day + label, e.g. most "Tue Dinner" rows run 17:00-23:00.
+  const usual = new Map<string, string>();
+  const byShift = new Map<string, Map<string, number>>();
+  for (const row of rows) {
+    if (row.day === "" || !row.label.trim() || !row.start || !row.end) continue;
+    const name = `${row.day}|${row.label.trim().toLowerCase()}`;
+    const times = byShift.get(name) ?? new Map<string, number>();
+    const window = `${row.start}|${row.end}`;
+    times.set(window, (times.get(window) ?? 0) + 1);
+    byShift.set(name, times);
+  }
+  // Times that don't agree within a day + label: with a clear majority only the odd rows are
+  // flagged. On a tie (e.g. two rows, two times) the slip is most likely in a row the manager
+  // just changed, so only edited rows are flagged; if none or all were edited, every row is.
+  const tied = new Map<string, string[]>();
+  for (const [name, times] of byShift) {
+    if (times.size < 2) continue;
+    const [top, second] = [...times.entries()].sort((a, b) => b[1] - a[1]);
+    if (top[1] > second[1]) usual.set(name, top[0]);
+    else tied.set(name, [...times.keys()]);
+  }
+  const editedIn = new Map<string, { edited: number; total: number }>();
+  for (const row of rows) {
+    const name = `${row.day}|${row.label.trim().toLowerCase()}`;
+    if (!tied.has(name) || !row.start || !row.end) continue;
+    const seen = editedIn.get(name) ?? { edited: 0, total: 0 };
+    editedIn.set(name, { edited: seen.edited + (row.edited ? 1 : 0), total: seen.total + 1 });
+  }
+  const onlyEdited = (name: string) => {
+    const seen = editedIn.get(name);
+    return seen !== undefined && seen.edited > 0 && seen.edited < seen.total;
+  };
+
+  const warnings = new Map<number, string[]>();
+  for (const row of rows) {
+    const list: string[] = [];
+    const count = Number(row.count);
+    const open = count - names(row).length;
+    if (Number.isInteger(count) && count >= 1 && count <= 50 && open > 0)
+      list.push(
+        open === count
+          ? `No one named: ${seats(open)} you can fill after adding.`
+          : `${open} of ${count} places ${open === 1 ? "has" : "have"} no one named: ${seats(open)} you can fill after adding.`,
+      );
+    const name = `${row.day}|${row.label.trim().toLowerCase()}`;
+    const window = usual.get(name);
+    const mine = `${row.start}|${row.end}`;
+    const others = (tied.get(name) ?? []).filter((w) => w !== mine);
+    if (row.start && row.end && others.length > 0 && (row.edited || !onlyEdited(name))) {
+      const times = others.map((w) => w.split("|").map(showTime).join(" to ")).join(" or ");
+      list.push(
+        `Another ${SHORT_DAYS[Number(row.day)]} ${row.label.trim()} row is ${times}, so they become ` +
+          `separate shifts. Use the same times to keep them together.`,
+      );
+    } else if (window && window !== mine) {
+      const [start, end] = window.split("|");
+      list.push(
+        `Other ${SHORT_DAYS[Number(row.day)]} ${row.label.trim()} rows are ${showTime(start)} to ` +
+          `${showTime(end)}, so this one becomes a separate shift. Use the same times to keep them together.`,
+      );
+    }
+    warnings.set(row.key, list);
+  }
+  return warnings;
+}
+
+function seats(n: number): string {
+  return n === 1 ? "an empty seat" : `${n} empty seats`;
+}
+
+/** A shift over the longest allowed (the server refuses it), or null. */
+function tooLong(row: Row): string | null {
+  const hours = lengthInHours(row.start, row.end);
+  return hours !== null && hours > LONG_HOURS
+    ? `This shift is ${hours} hours long; the most is ${LONG_HOURS}. Check AM and PM.`
+    : null;
+}
+
+/** "17:00" to "11:00" -> 18 (an end before the start is the next day). Null if not filled in. */
+function lengthInHours(start: string, end: string): number | null {
+  if (!start || !end || start === end) return null;
+  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const length = (minutes(end) - minutes(start) + 24 * 60) % (24 * 60);
+  return Math.round((length / 60) * 10) / 10;
 }
 
 function toShifts(rows: Row[]): ImportedShiftIn[] {

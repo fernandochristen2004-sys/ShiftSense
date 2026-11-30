@@ -112,7 +112,15 @@ export function SetupScreen({
             </select>
           </label>
           <div>
-            <span className="mb-1 block text-slate-600">Roles in your restaurant</span>
+            <span className="mb-1 block text-slate-600">
+              Roles in your restaurant
+              {start === "upload" && (
+                <span className="text-slate-400">
+                  {" "}
+                  (optional, we&apos;ll add any new ones from your file)
+                </span>
+              )}
+            </span>
             <div className="flex flex-wrap items-center gap-2">
               {roles.map((role) => (
                 <span
@@ -147,8 +155,8 @@ export function SetupScreen({
 
       {start === "upload" && (
         <p className="mt-4 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-600">
-          Next you&apos;ll upload your schedule. Any roles or staff it has that aren&apos;t here
-          yet get added for you.
+          Next you&apos;ll upload your schedule and check what was read. Staff on it who
+          aren&apos;t here yet get added for you.
         </p>
       )}
 

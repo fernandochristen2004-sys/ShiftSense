@@ -246,7 +246,7 @@ def _row(item: dict, roles: list[str]) -> ImportedRow:
         problems.append(f"{len(names)} names written, but {count} needed.")
 
     note = _text(item.get("note"), 200)
-    if note and not _only_about_midnight(note, start, end) and not _only_about_role_name(note, role):
+    if note and not _only_about_midnight(note, start, end) and not _only_about_role_name(note):
         problems.append(note if note.endswith(".") else note + ".")
 
     return ImportedRow(
@@ -266,13 +266,16 @@ DOUBT_WORDS = ("unclear", "unreadable", "smudge", "guess", "not sure", "maybe", 
                "illegible", "can't", "cannot", "?", "possibly", "unsure", "ambiguous")
 
 
-def _only_about_role_name(note: str, role: str | None) -> bool:
-    """A note that just says how a role was written ("Bar" for bartender), when it matched."""
-    if role is None:
-        return False
+def _only_about_role_name(note: str) -> bool:
+    """A note that just says how a role was written ("Bar" for bartender, "dish" isn't
+    in the list). Nothing to check: a match is shown as the chosen role, and a role that
+    isn't one of the restaurant's gets its own "new role" message anyway.
+    """
     words = note.lower()
     about_name = any(w in words for w in ("mapped", "listed as", "written as", "labelled",
-                                          "labeled", "interpreted as", "matched", "means", "called"))
+                                          "labeled", "interpreted as", "matched", "means",
+                                          "called", "not in", "not one of", "predefined",
+                                          "new role"))
     return about_name and not any(w in words for w in DOUBT_WORDS)
 
 

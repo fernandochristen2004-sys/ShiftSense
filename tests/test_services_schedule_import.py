@@ -472,11 +472,13 @@ def test_notes_that_only_say_a_shift_crosses_midnight_are_dropped(note, start, e
         ("bartender", "role listed as 'Bar' in document, mapped to bartender", False),
         ("bartender", "document labels role as 'bar' mapped to 'bartender'.", False),
         ("bartender", "Bar might mean bartender or barback", True),  # a real doubt
-        ("chef", "role written as 'chef', not one of your roles", True),  # didn't match
+        ("chef", "role written as 'chef', not one of your roles", False),  # "new role" says it
+        ("dish", "role written as 'dish' in document (not in predefined list).", False),
+        ("dish", "role unclear: 'dish' or 'dishes'?", True),  # a real doubt
         ("cook", "second name crossed out", True),  # about something else
     ],
 )
-def test_notes_that_only_explain_a_matched_role_name_are_dropped(role, note, shown):
+def test_notes_that_only_explain_a_role_name_are_dropped(role, note, shown):
     rows, _, _ = interpret(
         {"rows": [_row(role=role, note=note)]}, ROLES + ["bartender"], STAFF
     )
