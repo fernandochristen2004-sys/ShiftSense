@@ -24,7 +24,9 @@ from api.schemas import ApiModel
 from db import models as db
 from services.accounts import (
     SESSION_DAYS,
+    change_password,
     create_guest,
+    delete_account,
     end_session,
     log_in,
     restaurant_ids,
@@ -211,3 +213,47 @@ def me(user: db.User | None = Depends(get_current_user)) -> UserOut:
     if user is None:
         raise error(401, "unauthorized", "Log in to continue.")
     return _user_out(user)
+
+
+class PasswordChange(ApiModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(max_length=128)
+
+
+class AccountDeletion(ApiModel):
+    password: str | None = Field(default=None, max_length=128, description="Not for guests")
+
+
+def _logged_in(user: db.User | None) -> db.User:
+    if user is None:
+        raise error(401, "unauthorized", "Log in to continue.")
+    return user
+
+
+@router.post("/password", status_code=status.HTTP_204_NO_CONTENT)
+def new_password(
+    request: PasswordChange,
+    session: Session = Depends(get_session),
+    user: db.User | None = Depends(get_current_user),
+) -> Response:
+    """Change your password. The current one is checked first."""
+    with service_errors():
+        change_password(session, _logged_in(user), request.current_password, request.new_password)
+        session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/delete-account", status_code=status.HTTP_204_NO_CONTENT)
+def remove_account(
+    request: AccountDeletion,
+    response: Response,
+    session: Session = Depends(get_session),
+    user: db.User | None = Depends(get_current_user),
+) -> Response:
+    """Delete your account and the restaurants only you can see. Can't be undone."""
+    with service_errors():
+        delete_account(session, _logged_in(user), request.password)
+        session.commit()
+    response.status_code = status.HTTP_204_NO_CONTENT
+    response.delete_cookie(COOKIE, path="/", httponly=True, secure=SECURE_COOKIES, samesite="lax")
+    return response

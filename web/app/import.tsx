@@ -404,7 +404,7 @@ function Check({
                   </li>
                 ))}
                 <li className="text-xs text-slate-500">
-                  New staff start with no working hours. Set them on the Staff tab so they can be
+                  New staff start with no working hours. Set them on the Team page so they can be
                   scheduled.
                 </li>
               </ul>

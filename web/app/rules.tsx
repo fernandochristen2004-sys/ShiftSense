@@ -1,0 +1,225 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { api, ApiError, type Rules } from "@/lib/api";
+
+import { card, Message, PageHeading, primary, secondary } from "./ui";
+
+/** The restaurant-wide rules every week is built, repaired and filled by. */
+export function RulesPage({ restaurantId }: { restaurantId: number }) {
+  const [saved, setSaved] = useState<Rules | null>(null);
+  const [rules, setRules] = useState<Rules | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .rules(restaurantId)
+      .then((found) => {
+        if (cancelled) return;
+        setSaved(found);
+        setRules(found);
+      })
+      .catch((e: ApiError) => !cancelled && setError(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurantId]);
+
+  if (!rules || !saved) {
+    return (
+      <>
+        <PageHeading title="Rules" />
+        {error ? <Message error={error} /> : <p className="text-sm text-slate-500">Loading…</p>}
+      </>
+    );
+  }
+
+  const changed = JSON.stringify(rules) !== JSON.stringify(saved);
+  const set = (change: Partial<Rules>) => {
+    setRules({ ...rules, ...change });
+    setOk(null);
+    setError(null);
+  };
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const next = await api.saveRules(restaurantId, rules!);
+      setSaved(next);
+      setRules(next);
+      setOk("Rules saved. They apply the next time you build, repair or fill a week.");
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="max-w-3xl">
+      <PageHeading
+        title="Rules"
+        text="ShiftSense never breaks these when it builds a week, covers a call-out or fills an empty seat. Weekly hours, availability and roles are set per person on the Team page."
+      />
+
+      <div className={`${card} divide-y divide-slate-100`}>
+        <Rule
+          title="Rest between shifts"
+          text="The shortest gap between the end of one shift and the start of the next, for the same person."
+          on={rules.rest_enabled}
+          onToggle={(on) => set({ rest_enabled: on, rest_hours: on && !rules.rest_hours ? 10 : rules.rest_hours })}
+        >
+          <Hours
+            label="At least"
+            value={rules.rest_hours}
+            step={1}
+            max={24}
+            disabled={!rules.rest_enabled}
+            onChange={(hours) => set({ rest_hours: hours })}
+          />
+        </Rule>
+
+        <Rule
+          title="Split shifts"
+          text="Let someone work two shifts in one day with a break between, like lunch and dinner."
+          on={rules.split_shifts}
+          onToggle={(on) => set({ split_shifts: on })}
+        >
+          <Hours
+            label="Break of at least"
+            value={rules.split_break_hours}
+            step={0.5}
+            max={16}
+            disabled={!rules.split_shifts}
+            onChange={(hours) => set({ split_break_hours: hours })}
+          />
+          <Hours
+            label="Whole day at most"
+            value={rules.split_span_hours}
+            step={0.5}
+            max={16}
+            disabled={!rules.split_shifts}
+            onChange={(hours) => set({ split_span_hours: hours })}
+          />
+        </Rule>
+
+        <Rule
+          title="Share hours fairly"
+          text="Among equally good weeks, prefer the one where hours are spread most evenly."
+          on={rules.fair_hours}
+          onToggle={(on) => set({ fair_hours: on })}
+        />
+
+        <Rule
+          title="Allow empty seats"
+          text="When nobody can work a seat within the rules, leave it empty and say so, instead of finding no schedule at all. You confirm empty seats before publishing."
+          on={rules.allow_empty_seats}
+          onToggle={(on) => set({ allow_empty_seats: on })}
+        />
+      </div>
+
+      <div className="mt-4 flex items-center gap-2">
+        <button className={primary} onClick={save} disabled={!changed || saving}>
+          {saving ? "Saving…" : "Save rules"}
+        </button>
+        {changed && (
+          <button className={secondary} onClick={() => setRules(saved)} disabled={saving}>
+            Undo changes
+          </button>
+        )}
+      </div>
+      <Message error={error} ok={ok} />
+      <p className="mt-6 text-xs text-slate-500">
+        Published weeks stay as they are. Your own rules, like &quot;never put Priya and Ben on the
+        same shift&quot;, are coming next.
+      </p>
+    </div>
+  );
+}
+
+function Rule({
+  title,
+  text,
+  on,
+  onToggle,
+  children,
+}: {
+  title: string;
+  text: string;
+  on: boolean;
+  onToggle: (on: boolean) => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-start gap-4 py-4 first:pt-0 last:pb-0">
+      <div className="min-w-0 grow basis-72">
+        <p className="font-medium text-slate-900">{title}</p>
+        <p className="mt-0.5 text-sm text-slate-600">{text}</p>
+        {children && <div className="mt-3 flex flex-wrap gap-4">{children}</div>}
+      </div>
+      <Toggle on={on} label={title} onChange={onToggle} />
+    </div>
+  );
+}
+
+function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => onChange(!on)}
+      className={`relative mt-1 h-6 w-11 flex-none rounded-full transition-colors ${
+        on ? "bg-slate-900" : "bg-slate-300"
+      }`}
+    >
+      <span
+        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+          on ? "left-[22px]" : "left-0.5"
+        }`}
+      />
+    </button>
+  );
+}
+
+function Hours({
+  label,
+  value,
+  step,
+  max,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  step: number;
+  max: number;
+  disabled: boolean;
+  onChange: (hours: number) => void;
+}) {
+  return (
+    <label
+      className={`flex items-center gap-2 whitespace-nowrap text-sm ${
+        disabled ? "text-slate-400" : "text-slate-700"
+      }`}
+    >
+      {label}
+      <input
+        type="number"
+        className="w-20 rounded-md border border-slate-300 bg-white px-2 py-1.5 disabled:bg-slate-50"
+        min={0}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      hours
+    </label>
+  );
+}

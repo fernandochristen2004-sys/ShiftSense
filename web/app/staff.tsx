@@ -13,7 +13,7 @@ import {
 } from "@/lib/api";
 import { describeWindow, formatDate, hhmm, LONG_HOURS, showTime, WEEKDAYS } from "@/lib/dates";
 
-/** The Staff tab: who works here, their roles, hours and availability. */
+/** The Team page: who works here, their roles, hours and availability. */
 export function StaffPage({ restaurantId }: { restaurantId: number }) {
   const [staff, setStaff] = useState<Employee[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -44,7 +44,7 @@ export function StaffPage({ restaurantId }: { restaurantId: number }) {
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
       <section>
         <div className="mb-3 flex items-center gap-3 text-sm">
-          <h2 className="text-lg font-semibold">Staff ({staff.length})</h2>
+          <h2 className="text-lg font-semibold">{staff.length} {staff.length === 1 ? "person" : "people"}</h2>
           <label className="ml-auto flex items-center gap-2 text-slate-600">
             <input
               type="checkbox"

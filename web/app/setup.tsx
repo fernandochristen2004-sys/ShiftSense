@@ -231,7 +231,7 @@ function browserTimezone(): string {
 }
 
 /** Every IANA timezone the browser knows, falling back to a few common ones. */
-function timezones(): string[] {
+export function timezones(): string[] {
   let zones: string[];
   try {
     zones = Intl.supportedValuesOf("timeZone");

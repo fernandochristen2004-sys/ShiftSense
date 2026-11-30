@@ -25,12 +25,19 @@ import {
 } from "@/lib/api";
 import { addDays, formatDate, formatDay, shiftCount, showTime, thisMonday } from "@/lib/dates";
 
+import { AccountPage } from "./account";
 import { AuthScreen } from "./auth";
 import { Checklist, EmptyWeek, SaveTemplate } from "./getting-started";
 import { SetupScreen, type Start } from "./setup";
 import { ImportPanel } from "./import";
+import { HelpPage } from "./help";
+import { HistoryPage } from "./history";
+import { RulesPage } from "./rules";
+import { SettingsPage } from "./settings";
 import { ShiftEditor } from "./shift-editor";
+import { AccountMenu, MenuButton, PAGE_TITLES, type Page, Sidebar } from "./sidebar";
 import { StaffPage } from "./staff";
+import { TemplatesPage } from "./templates";
 
 // The demo restaurant's week. Later this will default to the current week.
 const DEMO_WEEK = "2026-11-23";
@@ -73,7 +80,9 @@ type Editing = { shift?: Shift };
 type RiskLookup = Map<string, CalloutRisk>;
 
 export function Dashboard() {
-  const [tab, setTab] = useState<"schedule" | "staff">("schedule");
+  // Which page the sidebar has open.
+  const [tab, setTab] = useState<Page>("schedule");
+  const [menuOpen, setMenuOpen] = useState(false); // the sidebar, on a phone
   const [user, setUser] = useState<User | null | undefined>(undefined); // undefined = checking
   const [signingUp, setSigningUp] = useState(false); // a guest choosing to sign up
   // A manager has one restaurant ("mine"); the demo bistro is a separate place to try things.
@@ -240,7 +249,7 @@ export function Dashboard() {
     if (open) setImporting(open);
   }
 
-  function switchTab(name: "schedule" | "staff") {
+  function switchTab(name: Page) {
     keepImport(() => setTab(name));
   }
 
@@ -480,7 +489,7 @@ export function Dashboard() {
     const also = added.length > 0 ? `, and added ${added.join(" and ")}` : "";
     const hours =
       saved.staff_added.length > 0
-        ? ` New staff need working hours (Staff tab) before they can be scheduled.`
+        ? ` New staff need working hours (Team page) before they can be scheduled.`
         : "";
     const tip = " Tip: save this week as a template to reuse it.";
     setReloads((n) => n + 1);
@@ -553,7 +562,7 @@ export function Dashboard() {
       return `Copied ${shiftCount(shifts.length)} from last week. Click Create schedule to staff them.`;
     });
 
-  const useTemplate = (template: Template) =>
+  const addTemplateWeek = (template: Template) =>
     buildWeek(`Adding "${template.name}"…`, async () => {
       const shifts = await api.applyTemplate(restaurantId!, week, template.id);
       return `Added ${shiftCount(shifts.length)} from "${template.name}". Click Create schedule to staff them.`;
@@ -614,6 +623,18 @@ export function Dashboard() {
     setTab("schedule");
     setError(null);
     setNotice(null);
+  }
+
+  /** Renamed (or a new timezone) on the Settings page: show it everywhere. */
+  function restaurantChanged(next: Restaurant) {
+    if (demo?.id === next.id) setDemo(next);
+    if (mine?.id === next.id) setMine(next);
+  }
+
+  /** The account is gone: back to the login screen, with nothing left over. */
+  function accountDeleted() {
+    resetAll();
+    setUser(null);
   }
 
   async function logOut() {
@@ -705,7 +726,17 @@ export function Dashboard() {
   }
 
   return (
-    <main className="mx-auto max-w-7xl p-6">
+    <div className="flex min-h-screen">
+      {!setup && (
+        <Sidebar
+          page={tab}
+          restaurant={restaurant}
+          onPage={switchTab}
+          mobileOpen={menuOpen}
+          onMobileClose={() => setMenuOpen(false)}
+        />
+      )}
+    <main className="mx-auto w-full min-w-0 max-w-7xl grow p-6">
       {demo && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
           <span className="grow">
@@ -739,9 +770,10 @@ export function Dashboard() {
         </div>
       )}
 
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold">ShiftSense</h1>
+      <header className="mb-6 flex flex-wrap items-center gap-3">
+        {!setup && <MenuButton onClick={() => setMenuOpen(true)} />}
+        <div className="grow">
+          <h1 className="text-2xl font-semibold">{setup ? "ShiftSense" : PAGE_TITLES[tab]}</h1>
           <p className="text-sm text-slate-500">
             {setup
               ? "New restaurant"
@@ -751,72 +783,80 @@ export function Dashboard() {
           </p>
         </div>
 
-        <nav
-          className={`flex rounded-md border border-slate-300 bg-white p-0.5 text-sm ${
-            setup ? "invisible" : ""
-          }`}
-        >
-          {(["schedule", "staff"] as const).map((name) => (
+        {(tab === "schedule" || tab === "templates" || tab === "history") && !setup && (
+          <div className="flex items-center rounded-md border border-slate-300 bg-white text-sm">
             <button
-              key={name}
-              className={`rounded px-3 py-1 capitalize ${
-                tab === name ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-              }`}
-              onClick={() => switchTab(name)}
+              className="px-3 py-1.5 hover:bg-slate-100"
+              onClick={() => keepImport(() => setWeek(addDays(week, -7)))}
+              aria-label="Previous week"
             >
-              {name}
+              ‹
             </button>
-          ))}
-        </nav>
-
-        <div className="flex items-center gap-3">
-          {!setup && !demo && mine && (
+            <span className="px-2">Week of {formatDate(week)}</span>
             <button
-              className="text-sm text-sky-800 hover:underline"
-              onClick={() => openDemo(false)}
-              title="A made-up bistro with 25 staff, to try call-outs and repairs safely"
+              className="px-3 py-1.5 hover:bg-slate-100"
+              onClick={() => keepImport(() => setWeek(addDays(week, 7)))}
+              aria-label="Next week"
             >
-              Try the demo
+              ›
             </button>
-          )}
+          </div>
+        )}
 
-          {tab === "schedule" && !setup && (
-            <div className="flex items-center rounded-md border border-slate-300 bg-white text-sm">
-              <button
-                className="px-3 py-1.5 hover:bg-slate-100"
-                onClick={() => keepImport(() => setWeek(addDays(week, -7)))}
-                aria-label="Previous week"
-              >
-                ‹
-              </button>
-              <span className="px-2">Week of {formatDate(week)}</span>
-              <button
-                className="px-3 py-1.5 hover:bg-slate-100"
-                onClick={() => keepImport(() => setWeek(addDays(week, 7)))}
-                aria-label="Next week"
-              >
-                ›
-              </button>
-            </div>
-          )}
+        {!setup && !demo && mine && (
+          <button
+            className="text-sm text-sky-800 hover:underline"
+            onClick={() => openDemo(false)}
+            title="A made-up bistro with 25 staff, to try call-outs and repairs safely"
+          >
+            Try the demo
+          </button>
+        )}
 
-          <span className="flex items-center gap-2 text-sm text-slate-500">
-            {user?.is_guest ? "Guest" : user?.email}
-            <button
-              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-100"
-              onClick={logOut}
-            >
-              {user?.is_guest ? "Leave" : "Log out"}
-            </button>
-          </span>
-        </div>
+        {user && (
+          <AccountMenu
+            user={user}
+            mine={mine}
+            inDemo={demo !== null}
+            pages={!setup}
+            onPage={switchTab}
+            onOpenDemo={() => openDemo(false)}
+            onLeaveDemo={leaveDemo}
+            onSignUp={() => setSigningUp(true)}
+            onLogOut={logOut}
+          />
+        )}
       </header>
 
       {setup && <SetupScreen onCreated={created} />}
 
-      {!setup && tab === "staff" && restaurantId !== null && (
+      {!setup && tab === "team" && restaurantId !== null && (
         <StaffPage restaurantId={restaurantId} />
       )}
+      {!setup && tab === "rules" && restaurantId !== null && (
+        <RulesPage key={restaurantId} restaurantId={restaurantId} />
+      )}
+      {!setup && tab === "templates" && restaurantId !== null && (
+        <TemplatesPage
+          key={restaurantId}
+          restaurantId={restaurantId}
+          week={week}
+          onUse={(template) => {
+            switchTab("schedule");
+            addTemplateWeek(template);
+          }}
+        />
+      )}
+      {!setup && tab === "history" && restaurantId !== null && (
+        <HistoryPage restaurantId={restaurantId} week={week} onOpenWeek={() => switchTab("schedule")} />
+      )}
+      {!setup && tab === "settings" && restaurantId !== null && (
+        <SettingsPage key={restaurantId} restaurantId={restaurantId} onChanged={restaurantChanged} />
+      )}
+      {tab === "account" && user && (
+        <AccountPage user={user} onSignUp={() => setSigningUp(true)} onDeleted={accountDeleted} />
+      )}
+      {!setup && tab === "help" && <HelpPage />}
 
       {!setup && tab === "schedule" && (
         <>
@@ -896,7 +936,7 @@ export function Dashboard() {
               staffCount={data.staffCount}
               shiftCount={data.shifts.length}
               published={data.schedule !== null}
-              onAddStaff={() => switchTab("staff")}
+              onAddStaff={() => switchTab("team")}
             />
           )}
 
@@ -982,7 +1022,7 @@ export function Dashboard() {
                 setImporting(week);
               }}
               onCopyLastWeek={copyLastWeek}
-              onUseTemplate={useTemplate}
+              onUseTemplate={addTemplateWeek}
               onDeleteTemplate={deleteTemplate}
             />
           )}
@@ -1036,6 +1076,7 @@ export function Dashboard() {
         </div>
       )}
     </main>
+    </div>
   );
 }
 
@@ -1175,7 +1216,7 @@ function UpdatePanel({
         {upload?.stuck && missing > 0 && (
           <span className="text-slate-600">
             No one can take {missing === 1 ? "the empty seat" : "the empty seats"} right now. Give
-            staff hours or the role on the Staff tab, then fill again.
+            staff hours or the role on the Team page, then fill again.
           </span>
         )}
         {upload && !upload.stuck && missing > 0 && (
@@ -1941,7 +1982,7 @@ function blockerMessage(blockers: Blocker[], shifts: Shift[]): string {
   const more = blockers.length > 3 ? ` (and ${blockers.length - 3} more)` : "";
   return (
     `No schedule is possible. ${parts.join("; ")}${more}. ` +
-    "Give someone with that role hours that cover the shift (Staff tab), or lower the shift's minimum."
+    "Give someone with that role hours that cover the shift (Team page), or lower the shift's minimum."
   );
 }
 

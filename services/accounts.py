@@ -18,6 +18,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from db import models as db
+from services.cleanup import delete_restaurants
 from services.errors import ConflictError
 
 SESSION_DAYS = 30
@@ -142,3 +143,47 @@ def restaurant_ids(session: Session, user_id: int) -> frozenset[int]:
     return frozenset(session.scalars(
         select(db.Membership.restaurant_id).where(db.Membership.user_id == user_id)
     ))
+
+
+# Managing your own account
+
+def change_password(session: Session, user: db.User, current: str, new: str) -> None:
+    """A new password, after checking the current one. Other browsers stay logged in."""
+    if user.is_guest or not user.password_hash:
+        raise ValueError("Guests don't have a password. Sign up to set one.")
+    try:
+        _hasher.verify(user.password_hash, current)
+    except (VerificationError, InvalidHashError):
+        # Not AuthError: that means "logged out", and this person is logged in.
+        raise ValueError("Your current password is wrong.") from None
+    _check_password(new)
+    user.password_hash = _hasher.hash(new)
+    session.flush()
+
+
+def delete_account(session: Session, user: db.User, password: str | None) -> int:
+    """Delete an account, and every restaurant only they can see (shared ones stay).
+
+    A real account must confirm with its password; a guest has none. Returns how
+    many restaurants were deleted.
+    """
+    if not user.is_guest:
+        try:
+            _hasher.verify(user.password_hash or _DUMMY_HASH, password or "")
+        except (VerificationError, InvalidHashError):
+            raise ValueError("That password is wrong, so nothing was deleted.") from None
+
+    mine = select(db.Membership.restaurant_id).where(db.Membership.user_id == user.id)
+    shared = select(db.Membership.restaurant_id).where(
+        db.Membership.restaurant_id.in_(mine), db.Membership.user_id != user.id,
+    )
+    only_mine = list(session.scalars(
+        select(db.Membership.restaurant_id).where(
+            db.Membership.user_id == user.id, db.Membership.restaurant_id.not_in(shared),
+        )
+    ))
+    delete_restaurants(session, only_mine)
+    session.execute(delete(db.Membership).where(db.Membership.user_id == user.id))
+    session.execute(delete(db.User).where(db.User.id == user.id))  # sessions go with it
+    session.flush()
+    return len(only_mine)

@@ -185,7 +185,7 @@ class CalloutOut(ApiModel):
 # Restaurant and week data, for the dashboard
 
 class RestaurantIn(ApiModel):
-    name: str = Field(min_length=1, max_length=80, examples=["Lotus Kitchen"])
+    name: str = Field(min_length=1, max_length=80, examples=["Spice Garden"])
     timezone: str = Field(examples=["Asia/Colombo"], description="IANA timezone name")
     roles: list[str] = Field(
         default_factory=list, max_length=30, examples=[["cook", "server", "host"]],

@@ -282,6 +282,40 @@ export type SavedImport = {
   not_saved: string | null;
 };
 
+// Settings, rules and your account (api/settings.py, api/auth.py)
+
+export type Role = { id: number; name: string; in_use: boolean };
+
+export type Settings = {
+  name: string;
+  timezone: string;
+  timezone_locked: boolean; // shifts exist, so the timezone can't change
+  roles: Role[];
+};
+
+export type Rules = {
+  rest_enabled: boolean;
+  rest_hours: number;
+  split_shifts: boolean;
+  split_break_hours: number;
+  split_span_hours: number;
+  fair_hours: boolean;
+  allow_empty_seats: boolean;
+};
+
+/** One saved version of a week: a draft, the published one, or an older one. */
+export type ScheduleSummary = {
+  id: number;
+  revision_number: number;
+  status: "draft" | "published" | "archived";
+  based_on_id: number | null;
+  solver_status: string | null;
+  fully_covered: boolean | null;
+  shortages: Shortage[];
+  assignment_changes: number | null;
+  created_at: string;
+};
+
 function post<T>(path: string, body: unknown = {}): Promise<T> {
   return request<T>(path, { method: "POST", body: JSON.stringify(body) });
 }
@@ -432,8 +466,33 @@ export const api = {
   deleteTemplate: (restaurantId: number, templateId: number) =>
     request<void>(`/restaurants/${restaurantId}/templates/${templateId}`, { method: "DELETE" }),
 
+  renameTemplate: (restaurantId: number, templateId: number, name: string) =>
+    send<Template>("PATCH", `/restaurants/${restaurantId}/templates/${templateId}`, { name }),
+
+  // Settings and rules
+  settings: (restaurantId: number) => request<Settings>(`/restaurants/${restaurantId}/settings`),
+  updateRestaurant: (restaurantId: number, body: { name?: string; timezone?: string }) =>
+    send<Restaurant>("PATCH", `/restaurants/${restaurantId}`, body),
+  renameRole: (restaurantId: number, roleId: number, name: string) =>
+    send<Role>("PATCH", `/restaurants/${restaurantId}/skills/${roleId}`, { name }),
+  deleteRole: (restaurantId: number, roleId: number) =>
+    request<void>(`/restaurants/${restaurantId}/skills/${roleId}`, { method: "DELETE" }),
+  rules: (restaurantId: number) => request<Rules>(`/restaurants/${restaurantId}/rules`),
+  saveRules: (restaurantId: number, rules: Rules) =>
+    send<Rules>("PUT", `/restaurants/${restaurantId}/rules`, rules),
+  /** Every saved version of a week, newest first. */
+  schedules: (restaurantId: number, week: string) =>
+    request<ScheduleSummary[]>(`/restaurants/${restaurantId}/weeks/${week}/schedules`),
+
   // Accounts
   me: () => request<User>("/auth/me"),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    post<void>("/auth/password", {
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  deleteAccount: (password: string | null) =>
+    post<void>("/auth/delete-account", { password }),
   signUp: (email: string, password: string) => post<User>("/auth/signup", { email, password }),
   logIn: (email: string, password: string) => post<User>("/auth/login", { email, password }),
   guest: () => post<User>("/auth/guest"),

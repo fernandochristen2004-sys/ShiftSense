@@ -1,0 +1,154 @@
+"""A restaurant's settings and rules: name, timezone, roles, the restaurant-wide
+scheduling rules, and renaming templates.
+
+Error codes are listed in api/errors.py.
+"""
+
+from fastapi import APIRouter, Depends, Response, status
+from pydantic import Field
+from sqlalchemy.orm import Session
+
+from api.auth import require_restaurant_access
+from api.deps import get_session
+from api.errors import service_errors
+from api.schemas import ApiModel
+from api.shift_schemas import TemplateOut
+from api.staff_schemas import SkillIn
+from api.stored_schemas import RestaurantOut
+from services.settings import (
+    Rules,
+    delete_role,
+    get_rules,
+    rename_role,
+    rename_template,
+    restaurant_settings,
+    update_restaurant,
+    update_rules,
+)
+
+router = APIRouter(
+    prefix="/restaurants",
+    tags=["settings"],
+    dependencies=[Depends(require_restaurant_access)],  # members only
+)
+
+
+class RoleOut(ApiModel):
+    id: int
+    name: str
+    in_use: bool = Field(description="Someone has it or a shift needs it, so it can't be deleted")
+
+
+class SettingsOut(ApiModel):
+    name: str
+    timezone: str
+    timezone_locked: bool = Field(description="Shifts exist, so the timezone can't change")
+    roles: list[RoleOut]
+
+
+class RestaurantUpdate(ApiModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    timezone: str | None = Field(default=None, description="Only while there are no shifts")
+
+
+class RulesBody(ApiModel):
+    rest_enabled: bool = Field(description="Require rest between one shift and the next")
+    rest_hours: int = Field(ge=0, le=24)
+    split_shifts: bool = Field(description="Allow two shifts in a day with a break between")
+    split_break_hours: float = Field(gt=0, le=16, description="Shortest break in a split")
+    split_span_hours: float = Field(gt=0, le=16, description="Longest first-start to last-end")
+    fair_hours: bool = Field(description="Share hours evenly")
+    allow_empty_seats: bool = Field(description="Leave a seat empty when nobody fits")
+
+
+class TemplateRename(ApiModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
+def _settings_out(session: Session, restaurant_id: int) -> SettingsOut:
+    found = restaurant_settings(session, restaurant_id)
+    return SettingsOut(
+        name=found.restaurant.name,
+        timezone=found.restaurant.timezone,
+        timezone_locked=found.timezone_locked,
+        roles=[RoleOut(id=r.id, name=r.name, in_use=r.in_use) for r in found.roles],
+    )
+
+
+@router.get("/{restaurant_id}/settings", response_model=SettingsOut)
+def get_settings(restaurant_id: int, session: Session = Depends(get_session)) -> SettingsOut:
+    """Name, timezone and roles, with what can still change."""
+    with service_errors():
+        return _settings_out(session, restaurant_id)
+
+
+@router.patch("/{restaurant_id}", response_model=RestaurantOut)
+def change_restaurant(
+    restaurant_id: int, request: RestaurantUpdate, session: Session = Depends(get_session)
+) -> RestaurantOut:
+    """Rename the restaurant, or change its timezone before any shifts exist."""
+    with service_errors():
+        restaurant = update_restaurant(session, restaurant_id, request.name, request.timezone)
+        session.commit()
+        return RestaurantOut(
+            id=restaurant.id, name=restaurant.name, timezone=restaurant.timezone,
+            is_demo=restaurant.is_demo,
+        )
+
+
+@router.patch("/{restaurant_id}/skills/{role_id}", response_model=RoleOut)
+def change_role(
+    restaurant_id: int, role_id: int, request: SkillIn, session: Session = Depends(get_session)
+) -> RoleOut:
+    """Rename a role. Staff and shifts keep it under the new name."""
+    with service_errors():
+        skill = rename_role(session, restaurant_id, role_id, request.name)
+        session.commit()
+        found = next(r for r in restaurant_settings(session, restaurant_id).roles
+                     if r.id == skill.id)
+        return RoleOut(id=found.id, name=found.name, in_use=found.in_use)
+
+
+@router.delete("/{restaurant_id}/skills/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_role(
+    restaurant_id: int, role_id: int, session: Session = Depends(get_session)
+) -> Response:
+    """Delete a role nobody has and no shift needs (409 otherwise)."""
+    with service_errors():
+        delete_role(session, restaurant_id, role_id)
+        session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{restaurant_id}/rules", response_model=RulesBody)
+def read_rules(restaurant_id: int, session: Session = Depends(get_session)) -> RulesBody:
+    """The restaurant-wide rules every week is built, repaired and filled by."""
+    with service_errors():
+        return RulesBody(**get_rules(session, restaurant_id).__dict__)
+
+
+@router.put("/{restaurant_id}/rules", response_model=RulesBody)
+def save_rules(
+    restaurant_id: int, request: RulesBody, session: Session = Depends(get_session)
+) -> RulesBody:
+    """Change the rules. They apply from the next build, repair or fill; published
+    weeks stay as they are."""
+    with service_errors():
+        rules = update_rules(session, restaurant_id, Rules(**request.model_dump()))
+        session.commit()
+        return RulesBody(**rules.__dict__)
+
+
+@router.patch("/{restaurant_id}/templates/{template_id}", response_model=TemplateOut)
+def change_template(
+    restaurant_id: int, template_id: int, request: TemplateRename,
+    session: Session = Depends(get_session),
+) -> TemplateOut:
+    """Rename a template."""
+    with service_errors():
+        template = rename_template(session, restaurant_id, template_id, request.name)
+        session.commit()
+        return TemplateOut(
+            id=template.id, name=template.name, shift_count=len(template.shifts),
+            created_at=template.created_at,
+        )
