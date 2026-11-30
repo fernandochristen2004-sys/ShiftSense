@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from db import models as db
+from optimizer.custom_rules import seat_breaks
 from optimizer.models import DateTimeShift, Employee, ScheduleResult, StaffingShortage
 from optimizer.timeutils import (
     datetime_shifts_overlap,
@@ -229,6 +230,23 @@ class _Checker:
         minutes = shift_duration_minutes(shift) + sum(shift_duration_minutes(s) for s in own)
         if minutes > employee.max_hours * 60:
             return f"{name} would go over {employee.max_hours} hours this week."
+
+        working = {
+            shift_id: {e for ids in roles.values() for e in ids}
+            for shift_id, roles in schedule.items()
+        }
+        broken = seat_breaks(
+            policy.custom_rules,
+            employee.id,
+            shift,
+            working,
+            self.shift_by_id,
+            self.inputs.timezone,
+            self.inputs.outside_assignments,
+            names={e.id: e.name for e in self.employees},
+        )
+        if broken:
+            return f"{name} wasn't placed: {broken}"
         return None
 
     def _count(self, shift: DateTimeShift, role: str) -> int:

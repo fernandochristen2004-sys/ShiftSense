@@ -187,6 +187,7 @@ def _explanation_out(explained: CalloutExplanation | None, names: dict[int, str]
                         other_role=c.other_role,
                         worked_hours=None if c.worked_minutes is None else c.worked_minutes / 60,
                         max_hours=c.max_hours,
+                        rule=c.rule,
                     )
                     for c in sorted(gap.candidates, key=order)
                     if c.reason != "called_out"

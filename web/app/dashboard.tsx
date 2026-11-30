@@ -83,6 +83,8 @@ export function Dashboard() {
   // Which page the sidebar has open.
   const [tab, setTab] = useState<Page>("schedule");
   const [menuOpen, setMenuOpen] = useState(false); // the sidebar, on a phone
+  const [highlight, setHighlight] = useState<number | null>(null); // a shift "Show" points at
+  const [teamHint, setTeamHint] = useState<string | null>(null); // from the Rules page's links
   const [user, setUser] = useState<User | null | undefined>(undefined); // undefined = checking
   const [signingUp, setSigningUp] = useState(false); // a guest choosing to sign up
   // A manager has one restaurant ("mine"); the demo bistro is a separate place to try things.
@@ -235,6 +237,8 @@ export function Dashboard() {
     setUpdate(null);
     setEditing(null);
     setImporting(null);
+    setHighlight(null);
+    setTeamHint(null);
     setSavingTemplate(false);
     setRisk(null);
     setWhy(null);
@@ -251,6 +255,15 @@ export function Dashboard() {
 
   function switchTab(name: Page) {
     keepImport(() => setTab(name));
+  }
+
+  /** From a rule clash: open that week on the Schedule page and outline the shift. */
+  function showShift(weekStart: string, shiftId: number) {
+    keepImport(() => {
+      setTab("schedule");
+      setWeek(weekStart);
+    });
+    setHighlight(shiftId);
   }
 
   /** Clicking a name: red names explain first, others go straight to call-out. */
@@ -831,10 +844,19 @@ export function Dashboard() {
       {setup && <SetupScreen onCreated={created} />}
 
       {!setup && tab === "team" && restaurantId !== null && (
-        <StaffPage restaurantId={restaurantId} />
+        <StaffPage restaurantId={restaurantId} hint={teamHint} />
       )}
       {!setup && tab === "rules" && restaurantId !== null && (
-        <RulesPage key={restaurantId} restaurantId={restaurantId} />
+        <RulesPage
+          key={restaurantId}
+          restaurantId={restaurantId}
+          onShow={showShift}
+          onTeam={(hint) => {
+            switchTab("team");
+            setTeamHint(hint);
+          }}
+          onSchedule={() => switchTab("schedule")}
+        />
       )}
       {!setup && tab === "templates" && restaurantId !== null && (
         <TemplatesPage
@@ -1042,6 +1064,7 @@ export function Dashboard() {
               selection={selection}
               risks={risk && !reviewing ? riskLookup(risk) : null}
               onCheckRisk={busy || reviewing ? undefined : checkRisk}
+              highlight={highlight}
               onSelect={busy || reviewing ? undefined : selectPerson}
               onEditShift={
                 busy || reviewing
@@ -1490,6 +1513,7 @@ function WeekView({
   onCheckRisk,
   onSelect,
   onEditShift,
+  highlight = null,
 }: {
   week: string;
   shifts: Shift[];
@@ -1500,7 +1524,13 @@ function WeekView({
   onCheckRisk?: () => void;
   onSelect?: (selection: Selection) => void;
   onEditShift?: (shift: Shift) => void;
+  highlight?: number | null; // a shift to point at (from the Rules page's "Show")
 }) {
+  useEffect(() => {
+    if (highlight === null) return;
+    document.getElementById(`shift-${highlight}`)?.scrollIntoView({ block: "center" });
+  }, [highlight, shifts]);
+
   if (shifts.length === 0) {
     return <EmptyState text="No shifts this week." />;
   }
@@ -1566,7 +1596,15 @@ function WeekView({
                 {days.map((day) => {
                   const shift = shifts.find((s) => s.local_date === day && slotKey(s) === slot.key);
                   return (
-                    <td key={day} className="border-l border-slate-100 p-2">
+                    <td
+                      key={day}
+                      id={shift ? `shift-${shift.id}` : undefined}
+                      className={`border-l border-slate-100 p-2 ${
+                        shift && shift.id === highlight
+                          ? "bg-amber-50 outline outline-2 -outline-offset-2 outline-amber-400"
+                          : ""
+                      }`}
+                    >
                       {shift && (
                         <ShiftCell
                           shift={shift}
@@ -1861,6 +1899,8 @@ function reasonLabel(candidate: Candidate, shifts: Shift[]): string {
       return `Needs rest (works ${otherName})`;
     case "max_hours":
       return "At max hours";
+    case "your_rule":
+      return `Your rule: "${candidate.rule}"`;
     case "unavailable":
       return "Not available";
     default:

@@ -148,7 +148,7 @@ def test_new_restaurants_start_with_the_default_rules(browser):
     assert client.get(base + "/rules").json() == {
         "rest_enabled": False, "rest_hours": 0, "split_shifts": False,
         "split_break_hours": 2.0, "split_span_hours": 13.0, "fair_hours": True,
-        "allow_empty_seats": True,
+        "allow_empty_seats": True, "default_max_hours": 40,
     }
 
 
@@ -157,7 +157,7 @@ def test_save_rules(browser):
     rules = {
         "rest_enabled": True, "rest_hours": 10, "split_shifts": True,
         "split_break_hours": 2.5, "split_span_hours": 12, "fair_hours": False,
-        "allow_empty_seats": False,
+        "allow_empty_seats": False, "default_max_hours": 30,
     }
 
     response = client.put(base + "/rules", json=rules)

@@ -131,3 +131,38 @@ def test_explanation_agrees_with_the_solver():
 
 def test_shift_label_uses_restaurant_time():
     assert shift_label(BAR, ZoneInfo("Asia/Colombo")) == "Sat 28 22:30-04:30"
+
+
+def test_your_own_rule_is_a_reason():
+    from optimizer.models import CustomRule
+
+    # Omar calls out of the bar; Priya is free, but her rule allows no bar shifts.
+    priya = _employee(6, "Priya")
+    rule = CustomRule("max_shifts", frozenset({6}), limit=0, shift_ids=frozenset({1}),
+                      description="Priya works at most 0 Bar shifts a week")
+    policy = SchedulingPolicy(custom_rules=(rule,))
+
+    [gap] = explain_gaps([OMAR, priya], SHIFTS, policy, ORIGINAL, {1: [1]}, UTC).gaps
+
+    [candidate] = gap.candidates
+    assert (candidate.name, candidate.reason, candidate.rule) == (
+        "Priya", "your_rule", "Priya works at most 0 Bar shifts a week",
+    )
+    assert reason_text(candidate, {1: BAR}, UTC) == (
+        'your rule "Priya works at most 0 Bar shifts a week"'
+    )
+
+
+def test_never_together_counts_who_is_still_on_the_shift():
+    from optimizer.models import CustomRule
+
+    two_bar = DateTimeShift(1, BAR.starts_at, BAR.ends_at, (ShiftRequirement("bartender", 2),))
+    priya = _employee(6, "Priya")
+    rule = CustomRule("never_together", frozenset({6, 3}), description="Never Priya with Tharindu")
+    original = {1: {"bartender": [1, 3]}, 2: {"bartender": []}}
+
+    [gap] = explain_gaps([OMAR, THARINDU, priya], [two_bar, PATIO],
+                         SchedulingPolicy(custom_rules=(rule,)), original, {1: [1]}, UTC).gaps
+
+    by_name = {c.name: c.reason for c in gap.candidates}
+    assert by_name["Priya"] == "your_rule"

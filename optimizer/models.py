@@ -387,6 +387,41 @@ class ScheduleResult:
     assignment_changes: int | None = None
     validation_errors: tuple[str, ...] = () 
     
+RULE_KINDS = (
+    "never_together",      # these two people are never on the same shift
+    "max_shifts",          # at most `limit` of `shift_ids` a week (e.g. the Late shifts)
+    "max_consecutive_days",  # at most `limit` days in a row, counting nearby weeks
+    "max_days_per_week",   # at most `limit` different days this week
+)
+
+
+@dataclass(frozen=True)
+class CustomRule:
+    """A manager's own hard rule, already resolved to this week's ids.
+
+    `employee_ids` None means everyone; never_together names exactly two.
+    A day is the local date a shift starts on.
+    """
+
+    kind: str
+    employee_ids: frozenset[int] | None
+    limit: int = 0
+    shift_ids: frozenset[int] = frozenset()
+    description: str = ""  # plain words, used in reasons
+
+    def __post_init__(self):
+        if self.kind not in RULE_KINDS:
+            raise ValueError(f"Unknown rule kind {self.kind!r}.")
+        if self.kind == "never_together":
+            if self.employee_ids is None or len(self.employee_ids) != 2:
+                raise ValueError("Never-together rules name exactly two people.")
+        elif type(self.limit) is not int or self.limit < 0:
+            raise ValueError("A rule's limit must be a whole number, 0 or more.")
+
+    def covers(self, employee_id: int) -> bool:
+        return self.employee_ids is None or employee_id in self.employee_ids
+
+
 @dataclass(frozen=True)
 class SchedulingPolicy:
     minimum_rest_hours: int = 0
@@ -396,6 +431,7 @@ class SchedulingPolicy:
     split_shift_min_break_minutes: int = 120
     max_split_span_minutes: int = 780
     allow_partial_coverage: bool = False
+    custom_rules: tuple[CustomRule, ...] = ()
 
     def __post_init__(self):
         if type(self.minimum_rest_hours) is not int:

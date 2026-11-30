@@ -61,7 +61,9 @@ class ImportedShiftIn(ApiModel):
 class NewStaffIn(ApiModel):
     name: str = Field(min_length=1, max_length=80)
     roles: list[str] = Field(default_factory=list, max_length=20)
-    max_hours: int = Field(default=40, ge=0, le=168)
+    max_hours: int | None = Field(
+        default=None, ge=0, le=168, description="Leave out for the restaurant's default (Rules)"
+    )
 
 
 class SaveImportIn(ApiModel):

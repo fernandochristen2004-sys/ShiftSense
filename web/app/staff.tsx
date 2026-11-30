@@ -14,8 +14,15 @@ import {
 import { describeWindow, formatDate, hhmm, LONG_HOURS, showTime, WEEKDAYS } from "@/lib/dates";
 
 /** The Team page: who works here, their roles, hours and availability. */
-export function StaffPage({ restaurantId }: { restaurantId: number }) {
+export function StaffPage({
+  restaurantId,
+  hint = null,
+}: {
+  restaurantId: number;
+  hint?: string | null; // what to change here, when coming from the Rules page
+}) {
   const [staff, setStaff] = useState<Employee[]>([]);
+  const [defaultHours, setDefaultHours] = useState(40); // for new people (Rules page)
   const [skills, setSkills] = useState<Skill[]>([]);
   const [showLeavers, setShowLeavers] = useState(false);
   // null = nothing open, "new" = the add form, a number = that person.
@@ -25,11 +32,16 @@ export function StaffPage({ restaurantId }: { restaurantId: number }) {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api.employees(restaurantId, showLeavers), api.skills(restaurantId)])
-      .then(([people, roles]) => {
+    Promise.all([
+      api.employees(restaurantId, showLeavers),
+      api.skills(restaurantId),
+      api.rules(restaurantId),
+    ])
+      .then(([people, roles, rules]) => {
         if (cancelled) return;
         setStaff(people);
         setSkills(roles);
+        setDefaultHours(rules.default_max_hours);
       })
       .catch((e: ApiError) => !cancelled && setError(e.message));
     return () => {
@@ -58,6 +70,9 @@ export function StaffPage({ restaurantId }: { restaurantId: number }) {
           </button>
         </div>
 
+        {hint && (
+          <p className="mb-3 rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900">{hint}</p>
+        )}
         {error && (
           <p className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>
         )}
@@ -104,6 +119,7 @@ export function StaffPage({ restaurantId }: { restaurantId: number }) {
             key="new"
             restaurantId={restaurantId}
             skills={skills}
+            defaultHours={defaultHours}
             onSkillAdded={reload}
             onSaved={(saved) => {
               reload();
@@ -152,17 +168,19 @@ function PersonForm({
   onSkillAdded,
   onSaved,
   onClose,
+  defaultHours = 40,
 }: {
   restaurantId: number;
   skills: Skill[];
   person?: Employee;
+  defaultHours?: number;
   onSkillAdded: () => void;
   onSaved: (saved: Employee) => void;
   onClose: () => void;
 }) {
   const [form, setForm] = useState({
     display_name: person?.display_name ?? "",
-    max_hours: String(person?.max_hours ?? 25),
+    max_hours: String(person?.max_hours ?? defaultHours),
     target_hours: person?.target_hours === null || !person ? "" : String(person.target_hours),
     skills: person?.skills ?? [],
     employee_number: person?.employee_number ?? "",

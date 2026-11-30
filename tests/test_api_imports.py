@@ -306,3 +306,21 @@ def test_filling_something_that_isnt_a_draft(client, base):
     response = client.post(f"{base}/schedules/999999/fill", json={})
 
     assert response.status_code == 404
+
+
+def test_your_own_rules_are_followed_when_placing(client, base):
+    staff = {e["display_name"]: e["id"] for e in client.get(f"{base}/employees").json()}
+    client.post(f"{base}/custom-rules", json={
+        "kind": "never_together", "employee_id": staff["Priya"],
+        "other_employee_id": staff["Ravi"],
+    })
+    import_id = _upload(client, base).json()["import_id"]
+
+    body = client.post(f"{base}/imports/{import_id}/save", json=_with_people()).json()
+
+    assert body["placed"] == 2
+    assert [(u["name"], u["reason"]) for u in body["unplaced"]] == [(
+        "Ravi",
+        'Ravi wasn\'t placed: Priya is on this shift, and your rule says '
+        '"Never put Priya and Ravi on the same shift".',
+    )]

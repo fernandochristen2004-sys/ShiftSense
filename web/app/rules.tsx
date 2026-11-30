@@ -4,10 +4,22 @@ import { useEffect, useState } from "react";
 
 import { api, ApiError, type Rules } from "@/lib/api";
 
+import { OwnRules } from "./own-rules";
 import { card, Message, PageHeading, primary, secondary } from "./ui";
 
-/** The restaurant-wide rules every week is built, repaired and filled by. */
-export function RulesPage({ restaurantId }: { restaurantId: number }) {
+/** Everything ShiftSense never breaks: the built-in checks, the restaurant-wide
+ *  rules, and the manager's own rules. */
+export function RulesPage({
+  restaurantId,
+  onShow,
+  onTeam,
+  onSchedule,
+}: {
+  restaurantId: number;
+  onShow: (weekStart: string, shiftId: number) => void;
+  onTeam: (hint: string) => void;
+  onSchedule: () => void;
+}) {
   const [saved, setSaved] = useState<Rules | null>(null);
   const [rules, setRules] = useState<Rules | null>(null);
   const [saving, setSaving] = useState(false);
@@ -64,9 +76,12 @@ export function RulesPage({ restaurantId }: { restaurantId: number }) {
     <div className="max-w-3xl">
       <PageHeading
         title="Rules"
-        text="ShiftSense never breaks these when it builds a week, covers a call-out or fills an empty seat. Weekly hours, availability and roles are set per person on the Team page."
+        text="ShiftSense never breaks these when it builds a week, covers a call-out, fills an empty seat or places people from an upload."
       />
 
+      <AlwaysOn onTeam={onTeam} onSchedule={onSchedule} />
+
+      <h3 className="mb-2 mt-6 font-medium text-slate-900">Restaurant-wide</h3>
       <div className={`${card} divide-y divide-slate-100`}>
         <Rule
           title="Rest between shifts"
@@ -121,11 +136,29 @@ export function RulesPage({ restaurantId }: { restaurantId: number }) {
           on={rules.allow_empty_seats}
           onToggle={(on) => set({ allow_empty_seats: on })}
         />
+
+        <div className="flex flex-wrap items-start gap-4 py-4 last:pb-0">
+          <div className="min-w-0 grow basis-72">
+            <p className="font-medium text-slate-900">Default weekly hours for new people</p>
+            <p className="mt-0.5 text-sm text-slate-600">
+              Used when you add someone on the Team page or they come from an uploaded schedule.
+              Change anyone&apos;s own hours on the Team page.
+            </p>
+          </div>
+          <Hours
+            label=""
+            value={rules.default_max_hours}
+            step={1}
+            max={168}
+            disabled={false}
+            onChange={(hours) => set({ default_max_hours: hours })}
+          />
+        </div>
       </div>
 
       <div className="mt-4 flex items-center gap-2">
         <button className={primary} onClick={save} disabled={!changed || saving}>
-          {saving ? "Saving…" : "Save rules"}
+          {saving ? "Saving…" : "Save restaurant-wide rules"}
         </button>
         {changed && (
           <button className={secondary} onClick={() => setRules(saved)} disabled={saving}>
@@ -134,10 +167,74 @@ export function RulesPage({ restaurantId }: { restaurantId: number }) {
         )}
       </div>
       <Message error={error} ok={ok} />
-      <p className="mt-6 text-xs text-slate-500">
-        Published weeks stay as they are. Your own rules, like &quot;never put Priya and Ben on the
-        same shift&quot;, are coming next.
-      </p>
+
+      <OwnRules restaurantId={restaurantId} onShow={onShow} />
+    </div>
+  );
+}
+
+/** The checks that are always on, folded away to one line until asked for. */
+function AlwaysOn({ onTeam, onSchedule }: { onTeam: (hint: string) => void; onSchedule: () => void }) {
+  const [open, setOpen] = useState(false);
+  const link = "whitespace-nowrap text-xs text-sky-800 hover:underline";
+  const rows: [string, React.ReactNode][] = [
+    [
+      "Only in a role the person has",
+      <button key="r" className={link} onClick={() => onTeam("Pick a person to change their roles.")}>
+        Set on Team →
+      </button>,
+    ],
+    [
+      "Only when they're available",
+      <button
+        key="a"
+        className={link}
+        onClick={() => onTeam("Pick a person to set when they can work and their days off.")}
+      >
+        Set on Team →
+      </button>,
+    ],
+    [
+      "Never over their weekly hours",
+      <button
+        key="h"
+        className={link}
+        onClick={() =>
+          onTeam("Pick a person to change their weekly hours. The list shows everyone's at a glance.")
+        }
+      >
+        Set on Team →
+      </button>,
+    ],
+    ["Never on two shifts at the same time", <span key="x" className="text-xs text-slate-500">Automatic</span>],
+    [
+      "Each shift gets the people it needs",
+      <button key="s" className={link} onClick={onSchedule}>
+        Set on each shift →
+      </button>,
+    ],
+  ];
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white">
+      <button
+        className="flex w-full items-center gap-2 px-5 py-3 text-left"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+      >
+        <span className={`text-slate-500 transition-transform ${open ? "rotate-90" : ""}`}>›</span>
+        <span className="font-medium text-slate-900">How ShiftSense decides who can work</span>
+        <span className="text-sm text-slate-500">· 5 checks that are always on</span>
+      </button>
+      {open && (
+        <ul className="divide-y divide-slate-100 border-t border-slate-100 px-5">
+          {rows.map(([text, action]) => (
+            <li key={text} className="flex items-center gap-3 py-2.5 text-sm">
+              <span className="grow text-slate-800">{text}</span>
+              {action}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

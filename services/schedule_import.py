@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from db import models as db
 from services.ai_reading import DAYS, ScheduleReader, configured_reader
 from services.availability import replace_weekly
+from services.settings import get_rules
 from services.errors import ConflictError, LimitReachedError, TooLargeError
 from services.loading import load_restaurant
 from services.placing import Placement, Wanted, place_people
@@ -388,7 +389,7 @@ ANY_TIME = [(weekday, time(0, 0), time(0, 0)) for weekday in range(7)]
 class NewStaff:
     name: str
     roles: tuple[str, ...]
-    max_hours: int = 40
+    max_hours: int | None = None  # None: the restaurant's default weekly hours
 
 
 @dataclass(frozen=True)
@@ -448,6 +449,7 @@ def save_import(
 
         staff_names = {m.employee.display_name.lower() for m in list_staff(session, restaurant_id)}
         staff_added = []
+        default_hours = get_rules(session, restaurant_id).default_max_hours
         for person in new_staff:
             name = " ".join(person.name.split())
             if not name:
@@ -458,7 +460,7 @@ def save_import(
                 session,
                 restaurant_id,
                 display_name=name,
-                max_hours=person.max_hours,
+                max_hours=default_hours if person.max_hours is None else person.max_hours,
                 skills=list(person.roles),
             )
             replace_weekly(session, restaurant_id, member.employee.id, ANY_TIME)

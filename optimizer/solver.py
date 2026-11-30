@@ -1,4 +1,5 @@
 from ortools.sat.python import cp_model
+from optimizer.custom_rules import add_constraints as add_custom_rule_constraints
 from optimizer.models import Employee, ScheduleResult, SchedulingPolicy, DateTimeShift, FixedAssignment
 from optimizer.repair import validate_original_schedule, count_assignment_changes
 from optimizer.input_validator import validate_scheduling_inputs
@@ -284,6 +285,17 @@ def generate_schedule(
                 for shift in shifts
             ) <= employee.max_hours * 60
         )
+
+    # The manager's own rules (never together, limits on shifts and days).
+    add_custom_rule_constraints(
+        model,
+        assignments,
+        employees,
+        shifts,
+        policy.custom_rules,
+        scheduling_timezone,
+        outside_assignments,
+    )
 
     # Calculate the total assigned minutes for each employee.
     employee_minutes = {}

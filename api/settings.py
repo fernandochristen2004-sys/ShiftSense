@@ -1,11 +1,14 @@
 """A restaurant's settings and rules: name, timezone, roles, the restaurant-wide
-scheduling rules, and renaming templates.
+scheduling rules, the manager's own rules, and renaming templates.
 
 Error codes are listed in api/errors.py.
 """
 
+from datetime import date
+
 from fastapi import APIRouter, Depends, Response, status
 from pydantic import Field
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from api.auth import require_restaurant_access
@@ -15,6 +18,15 @@ from api.schemas import ApiModel
 from api.shift_schemas import TemplateOut
 from api.staff_schemas import SkillIn
 from api.stored_schemas import RestaurantOut
+from db import models as db
+from services.custom_rules import (
+    RuleSpec,
+    create_rule,
+    delete_rule,
+    list_rules,
+    update_rule,
+    upcoming_clashes,
+)
 from services.settings import (
     Rules,
     delete_role,
@@ -59,6 +71,9 @@ class RulesBody(ApiModel):
     split_span_hours: float = Field(gt=0, le=16, description="Longest first-start to last-end")
     fair_hours: bool = Field(description="Share hours evenly")
     allow_empty_seats: bool = Field(description="Leave a seat empty when nobody fits")
+    default_max_hours: int = Field(
+        default=40, ge=1, le=168, description="Weekly hours new people start with"
+    )
 
 
 class TemplateRename(ApiModel):
@@ -152,3 +167,105 @@ def change_template(
             id=template.id, name=template.name, shift_count=len(template.shifts),
             created_at=template.created_at,
         )
+
+
+# The manager's own rules
+
+class CustomRuleIn(ApiModel):
+    kind: str = Field(description="never_together, max_shifts, max_consecutive_days, max_days_per_week")
+    employee_id: int | None = Field(default=None, description="Null means everyone")
+    other_employee_id: int | None = Field(default=None, description="never_together only")
+    label: str | None = Field(default=None, max_length=60, description="max_shifts: which shifts")
+    limit: int | None = Field(default=None, ge=0, le=21)
+    enabled: bool = True
+
+
+class CustomRuleOut(ApiModel):
+    id: int
+    kind: str
+    employee_id: int | None
+    other_employee_id: int | None
+    label: str | None
+    limit: int | None
+    enabled: bool
+    text: str = Field(description="The rule as a sentence")
+    paused_because: str | None = Field(description="Set when it does nothing now, e.g. someone left")
+
+
+class ClashOut(ApiModel):
+    week_start: date
+    shift_id: int
+    shift_text: str
+    message: str
+    status: str
+
+
+class CustomRulesOut(ApiModel):
+    rules: list[CustomRuleOut]
+    labels: list[str] = Field(description="Shift labels in use, for 'limit a kind of shift'")
+
+
+class SavedRuleOut(ApiModel):
+    rule: CustomRuleOut
+    clashes: list[ClashOut] = Field(description="Upcoming shifts that already break it")
+
+
+def _rule_out(view) -> CustomRuleOut:
+    row = view.rule
+    return CustomRuleOut(
+        id=row.id, kind=row.kind, employee_id=row.employee_id,
+        other_employee_id=row.other_employee_id, label=row.label, limit=row.limit,
+        enabled=row.enabled, text=view.text, paused_because=view.paused_because,
+    )
+
+
+def _saved(session: Session, restaurant_id: int, view) -> SavedRuleOut:
+    found = upcoming_clashes(session, restaurant_id, view.rule.id)
+    return SavedRuleOut(rule=_rule_out(view), clashes=[ClashOut(**c.__dict__) for c in found])
+
+
+@router.get("/{restaurant_id}/custom-rules", response_model=CustomRulesOut)
+def read_custom_rules(restaurant_id: int, session: Session = Depends(get_session)) -> CustomRulesOut:
+    """Your own rules, as sentences, and the shift labels you can limit."""
+    with service_errors():
+        rules = list_rules(session, restaurant_id)
+        labels = session.scalars(
+            select(func.min(db.Shift.label))
+            .where(db.Shift.restaurant_id == restaurant_id, db.Shift.label.is_not(None))
+            .group_by(func.lower(db.Shift.label))
+            .order_by(func.lower(db.Shift.label))
+        ).all()
+        return CustomRulesOut(rules=[_rule_out(v) for v in rules], labels=list(labels))
+
+
+@router.post("/{restaurant_id}/custom-rules", response_model=SavedRuleOut, status_code=201)
+def add_custom_rule(
+    restaurant_id: int, request: CustomRuleIn, session: Session = Depends(get_session)
+) -> SavedRuleOut:
+    """Add a rule. The answer lists upcoming shifts that already break it."""
+    with service_errors():
+        view = create_rule(session, restaurant_id, RuleSpec(**request.model_dump()))
+        session.commit()
+        return _saved(session, restaurant_id, view)
+
+
+@router.put("/{restaurant_id}/custom-rules/{rule_id}", response_model=SavedRuleOut)
+def change_custom_rule(
+    restaurant_id: int, rule_id: int, request: CustomRuleIn,
+    session: Session = Depends(get_session),
+) -> SavedRuleOut:
+    """Change a rule, or switch it on or off."""
+    with service_errors():
+        view = update_rule(session, restaurant_id, rule_id, RuleSpec(**request.model_dump()))
+        session.commit()
+        return _saved(session, restaurant_id, view)
+
+
+@router.delete("/{restaurant_id}/custom-rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_custom_rule(
+    restaurant_id: int, rule_id: int, session: Session = Depends(get_session)
+) -> Response:
+    with service_errors():
+        delete_rule(session, restaurant_id, rule_id)
+        session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

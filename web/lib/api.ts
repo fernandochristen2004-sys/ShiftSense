@@ -113,11 +113,12 @@ export type Explanation = {
 export type Candidate = {
   employee_id: number;
   name: string;
-  reason: "on_shift" | "busy" | "rest" | "max_hours" | "unavailable" | null; // null = free
+  reason: "on_shift" | "busy" | "rest" | "max_hours" | "your_rule" | "unavailable" | null; // null = free
   other_shift_id: number | null;
   other_role: string | null;
   worked_hours: number | null;
   max_hours: number | null;
+  rule: string | null; // your_rule: the manager's own rule, as a sentence
 };
 
 /** One complete way to cover a call-out (not saved until chosen). */
@@ -301,6 +302,34 @@ export type Rules = {
   split_span_hours: number;
   fair_hours: boolean;
   allow_empty_seats: boolean;
+  default_max_hours: number; // weekly hours new people start with
+};
+
+export type RuleKind = "never_together" | "max_shifts" | "max_consecutive_days" | "max_days_per_week";
+
+/** What a manager picks to make one of their own rules (null employee = everyone). */
+export type CustomRuleIn = {
+  kind: RuleKind;
+  employee_id: number | null;
+  other_employee_id: number | null;
+  label: string | null;
+  limit: number | null;
+  enabled: boolean;
+};
+
+export type CustomRule = CustomRuleIn & {
+  id: number;
+  text: string; // the rule as a sentence
+  paused_because: string | null; // e.g. "Omar has left"
+};
+
+/** An upcoming shift that already breaks a rule. */
+export type Clash = {
+  week_start: string;
+  shift_id: number;
+  shift_text: string; // "Tue 1 Dec, Dinner"
+  message: string;
+  status: "published" | "draft";
 };
 
 /** One saved version of a week: a draft, the published one, or an older one. */
@@ -478,6 +507,18 @@ export const api = {
   deleteRole: (restaurantId: number, roleId: number) =>
     request<void>(`/restaurants/${restaurantId}/skills/${roleId}`, { method: "DELETE" }),
   rules: (restaurantId: number) => request<Rules>(`/restaurants/${restaurantId}/rules`),
+  customRules: (restaurantId: number) =>
+    request<{ rules: CustomRule[]; labels: string[] }>(`/restaurants/${restaurantId}/custom-rules`),
+  addCustomRule: (restaurantId: number, rule: CustomRuleIn) =>
+    post<{ rule: CustomRule; clashes: Clash[] }>(`/restaurants/${restaurantId}/custom-rules`, rule),
+  changeCustomRule: (restaurantId: number, ruleId: number, rule: CustomRuleIn) =>
+    send<{ rule: CustomRule; clashes: Clash[] }>(
+      "PUT",
+      `/restaurants/${restaurantId}/custom-rules/${ruleId}`,
+      rule,
+    ),
+  deleteCustomRule: (restaurantId: number, ruleId: number) =>
+    request<void>(`/restaurants/${restaurantId}/custom-rules/${ruleId}`, { method: "DELETE" }),
   saveRules: (restaurantId: number, rules: Rules) =>
     send<Rules>("PUT", `/restaurants/${restaurantId}/rules`, rules),
   /** Every saved version of a week, newest first. */

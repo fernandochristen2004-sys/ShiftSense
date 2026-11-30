@@ -140,6 +140,7 @@ class Rules:
     split_span_hours: float
     fair_hours: bool
     allow_empty_seats: bool
+    default_max_hours: int = 40  # weekly hours new people start with
 
 
 def get_rules(session: Session, restaurant_id: int) -> Rules:
@@ -152,6 +153,7 @@ def get_rules(session: Session, restaurant_id: int) -> Rules:
         split_span_hours=policy.max_split_span_minutes / 60,
         fair_hours=policy.fairness_enabled,
         allow_empty_seats=policy.allow_partial_coverage,
+        default_max_hours=policy.default_max_hours,
     )
 
 
@@ -162,6 +164,8 @@ def update_rules(session: Session, restaurant_id: int, rules: Rules) -> Rules:
         raise ValueError(f"Rest between shifts must be 0 to {MAX_REST_HOURS} hours.")
     if rules.rest_enabled and rules.rest_hours == 0:
         raise ValueError("Set how many hours of rest, or turn the rest rule off.")
+    if not 1 <= rules.default_max_hours <= 168:
+        raise ValueError("Default weekly hours must be 1 to 168.")
     break_minutes = round(rules.split_break_hours * 60)
     span_minutes = round(rules.split_span_hours * 60)
     if break_minutes < 30:
@@ -184,6 +188,7 @@ def update_rules(session: Session, restaurant_id: int, rules: Rules) -> Rules:
     policy.max_split_span_minutes = span_minutes
     policy.fairness_enabled = rules.fair_hours
     policy.allow_partial_coverage = rules.allow_empty_seats
+    policy.default_max_hours = rules.default_max_hours
     session.flush()
     return get_rules(session, restaurant_id)
 

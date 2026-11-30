@@ -137,6 +137,59 @@ class EmployeeSkill(Base):
     )
 
 
+class CustomRule(Base):
+    """A manager's own hard rule (engine: CustomRule), in the restaurant's terms.
+
+    never_together: employee_id and other_employee_id are never on the same shift.
+    max_shifts: employee_id (null = everyone) works at most `limit` shifts
+      labelled `label` a week.
+    max_consecutive_days / max_days_per_week: employee_id (null = everyone)
+      works at most `limit` days in a row / days a week.
+    """
+
+    __tablename__ = "custom_rules"
+
+    id: Mapped[int] = _id()
+    restaurant_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("restaurants.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(Text)
+    employee_id: Mapped[int | None] = mapped_column(BigInteger, comment="Null means everyone")
+    other_employee_id: Mapped[int | None] = mapped_column(BigInteger)
+    label: Mapped[str | None] = mapped_column(Text, comment="Which shifts max_shifts counts")
+    limit: Mapped[int | None] = mapped_column(Integer)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=true())
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["restaurant_id", "employee_id"],
+            ["employees.restaurant_id", "employees.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["restaurant_id", "other_employee_id"],
+            ["employees.restaurant_id", "employees.id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "kind IN ('never_together', 'max_shifts', 'max_consecutive_days', "
+            "'max_days_per_week')",
+            name="known_kind",
+        ),
+        CheckConstraint(
+            "kind <> 'never_together' or (employee_id is not null and "
+            "other_employee_id is not null and employee_id <> other_employee_id)",
+            name="together_names_two",
+        ),
+        CheckConstraint(
+            "kind = 'never_together' or (\"limit\" is not null and \"limit\" >= 0)",
+            name="limit_given",
+        ),
+        CheckConstraint("kind <> 'max_shifts' or label is not null", name="label_given"),
+    )
+
+
 # Availability
 
 class AvailabilityRule(Base):
@@ -222,11 +275,15 @@ class SchedulingPolicy(Base):
     max_split_span_minutes: Mapped[int] = mapped_column(Integer, server_default="780")
     fairness_enabled: Mapped[bool] = mapped_column(Boolean, server_default=true())
     allow_partial_coverage: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    default_max_hours: Mapped[int] = mapped_column(
+        Integer, server_default="40", comment="Weekly hours new people start with"
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
     __table_args__ = (
+        CheckConstraint("default_max_hours between 1 and 168", name="default_hours_in_week"),
         CheckConstraint("minimum_rest_minutes >= 0", name="rest_non_negative"),
         # The engine still uses whole hours (see docs/limitations.md).
         CheckConstraint("mod(minimum_rest_minutes, 60) = 0", name="rest_whole_hours"),

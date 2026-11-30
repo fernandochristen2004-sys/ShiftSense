@@ -1,3 +1,4 @@
+from optimizer.custom_rules import violations as custom_rule_violations
 from optimizer.models import Employee, SchedulingPolicy, DateTimeShift, FixedAssignment
 from optimizer.timeutils import (
     datetime_shifts_overlap,
@@ -290,5 +291,17 @@ def validate_schedule(
                         f"Shift {shift_id}: excluded employee "
                         f"{employee_id} is assigned to the shift."
                     )
+
+    # The manager's own rules.
+    errors.extend(
+        custom_rule_violations(
+            employees,
+            shifts,
+            schedule,
+            policy.custom_rules,
+            scheduling_timezone,
+            outside_assignments,
+        )
+    )
 
     return errors

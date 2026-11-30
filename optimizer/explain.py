@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import tzinfo
 from typing import Literal
 
+from optimizer.custom_rules import breaking_rule
 from optimizer.models import DateTimeShift, Employee, FixedAssignment, SchedulingPolicy
 from optimizer.timeutils import (
     datetime_shifts_overlap,
@@ -32,9 +33,11 @@ from optimizer.timeutils import (
 Schedule = Mapping[int, Mapping[str, Iterable[int]]]  # shift_id -> role -> employee ids
 
 # In the order a manager can most easily act on them.
-Reason = Literal["on_shift", "busy", "rest", "max_hours", "unavailable", "called_out"]
+Reason = Literal[
+    "on_shift", "busy", "rest", "max_hours", "your_rule", "unavailable", "called_out"
+]
 REASON_ORDER: tuple[Reason, ...] = (
-    "on_shift", "busy", "rest", "max_hours", "unavailable", "called_out",
+    "on_shift", "busy", "rest", "max_hours", "your_rule", "unavailable", "called_out",
 )
 
 
@@ -49,6 +52,7 @@ class Candidate:
     other_role: str | None = None      # on_shift: the role they already have
     worked_minutes: int | None = None  # max_hours: minutes already scheduled
     max_hours: int | None = None       # max_hours: their limit
+    rule: str | None = None            # your_rule: the manager's rule, as a sentence
 
 
 @dataclass(frozen=True)
@@ -99,11 +103,14 @@ def explain_gaps(
 
     # What everyone is working, once the excluded people are taken off.
     working: dict[int, list[tuple[DateTimeShift, str]]] = {}
+    people_on: dict[int, set[int]] = {}  # shift id -> who is on it, for the manager's rules
     for shift_id, roles in original_schedule.items():
         for role, employee_ids in roles.items():
             for employee_id in employee_ids:
                 if employee_id not in excluded.get(shift_id, set()):
                     working.setdefault(employee_id, []).append((shifts_by_id[shift_id], role))
+                    people_on.setdefault(shift_id, set()).add(employee_id)
+    outside_assignments = tuple(outside_assignments)
     for fixed in outside_assignments:
         working.setdefault(fixed.employee_id, []).append((fixed.shift, ""))
 
@@ -118,6 +125,10 @@ def explain_gaps(
                 _candidate(
                     employee, shift, working.get(employee.id, []), excluded,
                     policy, scheduling_timezone,
+                    lambda e, s: breaking_rule(
+                        policy.custom_rules, e, s, people_on, shifts_by_id,
+                        scheduling_timezone, outside_assignments,
+                    ),
                 )
                 for employee in sorted(employees_by_id.values(), key=lambda e: e.name)
                 if role in employee.skills and employee.id not in removed
@@ -135,6 +146,7 @@ def _candidate(
     excluded: Mapping[int, set[int]],
     policy: SchedulingPolicy,
     scheduling_timezone: tzinfo,
+    own_rules=lambda employee_id, shift: None,
 ) -> Candidate:
     """This person, with the first rule that keeps them out of the shift."""
     def blocked(reason: Reason, **details) -> Candidate:
@@ -164,6 +176,9 @@ def _candidate(
     worked = sum(shift_duration_minutes(other) for other, _ in working)
     if worked + shift_duration_minutes(shift) > employee.max_hours * 60:
         return blocked("max_hours", worked_minutes=worked, max_hours=employee.max_hours)
+    broken = own_rules(employee.id, shift)
+    if broken:
+        return blocked("your_rule", rule=broken[0].description)
     return Candidate(employee.id, employee.name, None)
 
 
@@ -192,6 +207,8 @@ def reason_text(
             return f"needs rest around {other()}"
         case "max_hours":
             return f"at max hours ({candidate.worked_minutes / 60:g} of {candidate.max_hours} h)"
+        case "your_rule":
+            return f'your rule "{candidate.rule}"'
 
 
 def summarize(

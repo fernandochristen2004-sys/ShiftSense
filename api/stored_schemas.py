@@ -99,12 +99,14 @@ class CandidateOut(ApiModel):
     employee_id: int
     name: str
     reason: str | None = Field(
-        description="on_shift, busy, rest, max_hours, unavailable, called_out; null = free",
+        description="on_shift, busy, rest, max_hours, your_rule, unavailable, called_out; "
+        "null = free",
     )
     other_shift_id: int | None = Field(description="busy / rest: the shift in the way")
     other_role: str | None = Field(description="on_shift: the role they already have")
     worked_hours: float | None = Field(description="max_hours: hours already scheduled")
     max_hours: int | None = Field(description="max_hours: their limit")
+    rule: str | None = Field(default=None, description="your_rule: the manager's rule")
 
 
 class GapOut(ApiModel):

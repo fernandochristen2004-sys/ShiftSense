@@ -1,6 +1,6 @@
 """Load a restaurant's planning week from the database as engine inputs."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
@@ -186,8 +186,10 @@ def load_outside_assignments(
     restaurant_id: int,
     period_start: datetime,
     period_end: datetime,
+    window: timedelta = OUTSIDE_WINDOW,
 ) -> tuple[FixedAssignment, ...]:
-    """Published work just before and after the week, for rest rules."""
+    """Published work just before and after the week, for rest rules (and,
+    with a longer window, for "days in a row")."""
     rows = session.execute(
         select(db.Assignment.employee_id, db.Shift)
         .join(db.Schedule, db.Schedule.id == db.Assignment.schedule_id)
@@ -196,8 +198,8 @@ def load_outside_assignments(
             db.Assignment.restaurant_id == restaurant_id,
             db.Schedule.status == "published",
             db.Shift.status == "active",
-            db.Shift.ends_at > period_start - OUTSIDE_WINDOW,
-            db.Shift.starts_at < period_end + OUTSIDE_WINDOW,
+            db.Shift.ends_at > period_start - window,
+            db.Shift.starts_at < period_end + window,
             # Outside the week: started before it, or starts after it.
             (db.Shift.starts_at < period_start) | (db.Shift.starts_at >= period_end),
         )
@@ -229,16 +231,23 @@ def load_week(
         ).all()
     )
 
+    from services.custom_rules import days_to_look_back, engine_rules  # imports this module
+
+    employees = load_employees(session, restaurant_id)
+    shifts = load_shifts(session, restaurant_id, period_start, period_end)
+    rules = engine_rules(session, restaurant_id, shifts, {e.id for e in employees})
+    # "Days in a row" needs to see that many days of published work either side.
+    window = max(OUTSIDE_WINDOW, timedelta(days=days_to_look_back(session, restaurant_id) + 1))
     return WeekInputs(
         restaurant_id=restaurant_id,
         timezone=ZoneInfo(restaurant.timezone),
         period_start=period_start,
         period_end=period_end,
-        employees=load_employees(session, restaurant_id),
-        shifts=load_shifts(session, restaurant_id, period_start, period_end),
-        policy=load_policy(session, restaurant_id),
+        employees=employees,
+        shifts=shifts,
+        policy=replace(load_policy(session, restaurant_id), custom_rules=rules),
         outside_assignments=load_outside_assignments(
-            session, restaurant_id, period_start, period_end
+            session, restaurant_id, period_start, period_end, window
         ),
         skill_ids=skill_ids,
     )
