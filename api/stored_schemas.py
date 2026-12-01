@@ -199,6 +199,7 @@ class RestaurantOut(ApiModel):
     name: str
     timezone: str = Field(description="IANA name; local times below use it")
     is_demo: bool = Field(default=False, description="Sample data to try the app with")
+    logo_version: str | None = Field(default=None, description="Changes when the picture does; null = none")
 
 
 class RequirementOut(ApiModel):

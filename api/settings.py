@@ -27,6 +27,7 @@ from services.custom_rules import (
     update_rule,
     upcoming_clashes,
 )
+from services.pictures import version
 from services.settings import (
     Rules,
     delete_role,
@@ -56,6 +57,7 @@ class SettingsOut(ApiModel):
     timezone: str
     timezone_locked: bool = Field(description="Shifts exist, so the timezone can't change")
     roles: list[RoleOut]
+    logo_version: str | None = Field(default=None, description="Changes when the picture does; null = none")
 
 
 class RestaurantUpdate(ApiModel):
@@ -87,6 +89,7 @@ def _settings_out(session: Session, restaurant_id: int) -> SettingsOut:
         timezone=found.restaurant.timezone,
         timezone_locked=found.timezone_locked,
         roles=[RoleOut(id=r.id, name=r.name, in_use=r.in_use) for r in found.roles],
+        logo_version=version(found.restaurant.logo_updated_at),
     )
 
 
@@ -107,7 +110,7 @@ def change_restaurant(
         session.commit()
         return RestaurantOut(
             id=restaurant.id, name=restaurant.name, timezone=restaurant.timezone,
-            is_demo=restaurant.is_demo,
+            is_demo=restaurant.is_demo, logo_version=version(restaurant.logo_updated_at),
         )
 
 

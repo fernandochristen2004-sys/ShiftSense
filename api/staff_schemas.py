@@ -53,6 +53,7 @@ class EmployeeOut(ApiModel):
     skills: list[str]
     employee_number: str | None
     phone: str | None
+    photo_version: str | None = Field(default=None, description="Changes when the picture does; null = none")
 
 
 # Availability

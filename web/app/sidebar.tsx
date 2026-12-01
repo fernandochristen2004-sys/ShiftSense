@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import type { Restaurant, User } from "@/lib/api";
+import { pictureUrl, type Restaurant, type User } from "@/lib/api";
+
+import { Avatar, Logo } from "./pictures";
 
 export type Page =
   | "schedule"
@@ -170,12 +172,16 @@ export function Sidebar({
         }`}
       >
         <div className="mb-2 flex items-center gap-2 px-1 py-1">
-          <div
-            className="flex h-8 w-8 flex-none items-center justify-center rounded-md bg-orange-100 text-xs font-semibold text-orange-800"
-            aria-hidden="true"
-          >
-            {restaurant ? initials(restaurant.name) : "SS"}
-          </div>
+          {restaurant?.logo_version ? (
+            <Logo src={pictureUrl.logo(restaurant.id, restaurant.logo_version)} size={32} />
+          ) : (
+            <div
+              className="flex h-8 w-8 flex-none items-center justify-center rounded-md bg-orange-100 text-xs font-semibold text-orange-800"
+              aria-hidden="true"
+            >
+              {restaurant ? initials(restaurant.name) : "SS"}
+            </div>
+          )}
           {!small && (
             <div className="min-w-0 grow">
               <p className="truncate text-sm font-semibold text-slate-900">
@@ -311,7 +317,7 @@ export function AccountMenu({
         aria-expanded={open}
         aria-haspopup="menu"
       >
-        {letter}
+        {user.photo_version ? <Avatar name={letter} src={pictureUrl.me(user.photo_version)} size={36} /> : letter}
       </button>
       {open && (
         <div

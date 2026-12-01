@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 
-import { api, ApiError, type User } from "@/lib/api";
+import { api, ApiError, pictureUrl, type User } from "@/lib/api";
 
+import { Avatar, PictureField } from "./pictures";
 import { card, danger, input, Message, PageHeading, primary, secondary } from "./ui";
 
 /** Your login: email, password, and deleting the account. */
@@ -11,10 +12,12 @@ export function AccountPage({
   user,
   onSignUp,
   onDeleted,
+  onUserChanged,
 }: {
   user: User;
   onSignUp: () => void;
   onDeleted: () => void;
+  onUserChanged: (user: User) => void;
 }) {
   return (
     <div className="max-w-2xl space-y-5">
@@ -32,6 +35,18 @@ export function AccountPage({
         </section>
       ) : (
         <>
+          <section className={card}>
+            <PictureField
+              label="Profile photo"
+              hasPicture={user.photo_version !== null}
+              preview={
+                <Avatar name={user.email ?? "?"} src={pictureUrl.me(user.photo_version)} size={64} />
+              }
+              upload={api.uploadMyPhoto}
+              remove={api.removeMyPhoto}
+              onChange={(version) => onUserChanged({ ...user, photo_version: version })}
+            />
+          </section>
           <section className={card}>
             <h3 className="font-medium text-slate-900">Email</h3>
             <p className="mt-1 text-sm text-slate-700">{user.email}</p>

@@ -45,6 +45,7 @@ from optimizer.explain import REASON_ORDER
 from services.explanations import CalloutExplanation, explain_recorded_callouts
 from services.feasibility import Blocker, week_blockers
 from services.options import repair_options
+from services.pictures import version
 from services.restaurants import create_demo, create_restaurant
 from services.risk import callout_risk
 from services.scheduling import (
@@ -221,6 +222,7 @@ def _restaurant_out(restaurant: db.Restaurant) -> RestaurantOut:
         name=restaurant.name,
         timezone=restaurant.timezone,
         is_demo=restaurant.is_demo,
+        logo_version=version(restaurant.logo_updated_at),
     )
 
 

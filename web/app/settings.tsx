@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 
-import { api, ApiError, type Restaurant, type Role, type Settings } from "@/lib/api";
+import { api, ApiError, pictureUrl, type Restaurant, type Role, type Settings } from "@/lib/api";
 
+import { Logo, PictureField } from "./pictures";
 import { timezones } from "./setup";
 import { card, danger, input, Message, PageHeading, primary, secondary } from "./ui";
 
@@ -51,6 +52,21 @@ export function SettingsPage({
           setReloads((n) => n + 1);
         }}
       />
+      <section className={card}>
+        <PictureField
+          label="Restaurant logo"
+          keepTransparency
+          hasPicture={settings.logo_version !== null}
+          preview={<Logo src={pictureUrl.logo(restaurantId, settings.logo_version)} size={64} />}
+          upload={(picture) => api.uploadLogo(restaurantId, picture)}
+          remove={() => api.removeLogo(restaurantId)}
+          onChange={async (version) => {
+            setSettings({ ...settings, logo_version: version });
+            const updated = (await api.restaurants()).find((r) => r.id === restaurantId);
+            if (updated) onChanged(updated); // the sidebar shows the new logo
+          }}
+        />
+      </section>
       <Roles restaurantId={restaurantId} roles={settings.roles} onChanged={() => setReloads((n) => n + 1)} />
     </div>
   );

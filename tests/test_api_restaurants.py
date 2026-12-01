@@ -353,7 +353,10 @@ def test_outdated_repair_is_refused(client, db, demo):
 def test_listing_restaurants(client, demo):
     response = client.get("/restaurants")
     assert response.status_code == 200
-    expected = {"id": demo.restaurant_id, "name": "Demo Bistro", "timezone": "UTC", "is_demo": True}
+    expected = {
+        "id": demo.restaurant_id, "name": "Demo Bistro", "timezone": "UTC", "is_demo": True,
+        "logo_version": None,
+    }
     assert expected in response.json()
 
 
@@ -362,6 +365,7 @@ def test_getting_a_restaurant(client, demo):
     assert response.status_code == 200
     assert response.json() == {
         "id": demo.restaurant_id, "name": "Demo Bistro", "timezone": "UTC", "is_demo": True,
+        "logo_version": None,
     }
 
 

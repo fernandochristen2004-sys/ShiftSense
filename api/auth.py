@@ -35,6 +35,7 @@ from services.accounts import (
     user_for_token,
 )
 from services.cleanup import clean_up_guests
+from services.pictures import version
 
 COOKIE = "shiftsense_session"
 SECURE_COOKIES = os.environ.get("SHIFTSENSE_SECURE_COOKIES", "false").lower() == "true"
@@ -125,13 +126,17 @@ class UserOut(ApiModel):
     id: int
     email: str | None
     is_guest: bool
+    photo_version: str | None = Field(default=None, description="Changes when the picture does; null = none")
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _user_out(user: db.User) -> UserOut:
-    return UserOut(id=user.id, email=user.email, is_guest=user.is_guest)
+    return UserOut(
+        id=user.id, email=user.email, is_guest=user.is_guest,
+        photo_version=version(user.photo_updated_at),
+    )
 
 
 def _log_in_browser(response: Response, session: Session, user: db.User) -> None:

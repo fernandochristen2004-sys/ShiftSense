@@ -31,6 +31,7 @@ from services.availability import (
     replace_weekly,
     set_exception,
 )
+from services.pictures import version
 from services.staff import (
     StaffMember,
     create_employee,
@@ -62,6 +63,7 @@ def _employee_out(member: StaffMember) -> EmployeeOut:
         skills=list(member.skills),
         employee_number=e.employee_number,
         phone=e.phone,
+        photo_version=version(e.photo_updated_at),
     )
 
 

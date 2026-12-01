@@ -18,6 +18,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     SmallInteger,
     Text,
@@ -29,7 +30,7 @@ from sqlalchemy import (
     true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, deferred, mapped_column
 
 # Predictable constraint names make migrations and error messages readable.
 NAMING_CONVENTION = {
@@ -53,6 +54,39 @@ def _created_at() -> Mapped[datetime]:
     return mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+# Pictures (a staff photo, a restaurant logo, a user's photo) live next to what
+# they belong to. They're small (resized on upload) and deferred, so the bytes
+# are only loaded when the picture itself is asked for.
+PICTURE_TYPES = "('image/jpeg', 'image/png')"
+MAX_PICTURE_BYTES = 512 * 1024
+
+
+def _picture() -> Mapped[bytes | None]:
+    return deferred(mapped_column(LargeBinary, nullable=True))
+
+
+def _picture_type() -> Mapped[str | None]:
+    return mapped_column(Text, nullable=True)
+
+
+def _picture_at() -> Mapped[datetime | None]:
+    return mapped_column(DateTime(timezone=True), nullable=True, comment="Changes the picture URL")
+
+
+def _picture_checks(prefix: str) -> tuple[CheckConstraint, ...]:
+    return (
+        CheckConstraint(
+            f"({prefix} is null) = ({prefix}_type is null) and "
+            f"({prefix} is null) = ({prefix}_updated_at is null)",
+            name=f"{prefix}_complete",
+        ),
+        CheckConstraint(f"{prefix}_type is null or {prefix}_type in {PICTURE_TYPES}", name=f"{prefix}_type"),
+        CheckConstraint(
+            f"{prefix} is null or octet_length({prefix}) <= {MAX_PICTURE_BYTES}", name=f"{prefix}_size"
+        ),
+    )
+
+
 class Restaurant(Base):
     __tablename__ = "restaurants"
 
@@ -62,7 +96,12 @@ class Restaurant(Base):
     is_demo: Mapped[bool] = mapped_column(
         Boolean, server_default=text("false"), comment="Sample data to try the app with"
     )
+    logo: Mapped[bytes | None] = _picture()
+    logo_type: Mapped[str | None] = _picture_type()
+    logo_updated_at: Mapped[datetime | None] = _picture_at()
     created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = _picture_checks("logo")
 
 
 class Employee(Base):
@@ -80,12 +119,16 @@ class Employee(Base):
     status: Mapped[str] = mapped_column(Text, server_default="active")
     max_minutes: Mapped[int] = mapped_column(Integer)
     target_minutes: Mapped[int | None] = mapped_column(Integer)
+    photo: Mapped[bytes | None] = _picture()
+    photo_type: Mapped[str | None] = _picture_type()
+    photo_updated_at: Mapped[datetime | None] = _picture_at()
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
     __table_args__ = (
+        *_picture_checks("photo"),
         UniqueConstraint("restaurant_id", "id"),
         UniqueConstraint("restaurant_id", "employee_number"),
         CheckConstraint("status in ('active', 'inactive')", name="status"),
@@ -579,9 +622,13 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(Text, unique=True, comment="Stored lower-case")
     password_hash: Mapped[str | None] = mapped_column(Text, comment="Argon2; never the password")
     is_guest: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    photo: Mapped[bytes | None] = _picture()
+    photo_type: Mapped[str | None] = _picture_type()
+    photo_updated_at: Mapped[datetime | None] = _picture_at()
     created_at: Mapped[datetime] = _created_at()
 
     __table_args__ = (
+        *_picture_checks("photo"),
         CheckConstraint(
             "is_guest OR (email IS NOT NULL AND password_hash IS NOT NULL)",
             name="real_users_have_a_login",

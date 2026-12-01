@@ -9,9 +9,12 @@ import {
   type Employee,
   type EmployeeIn,
   type Skill,
+  pictureUrl,
   type WeeklyRule,
 } from "@/lib/api";
 import { describeWindow, formatDate, hhmm, LONG_HOURS, showTime, WEEKDAYS } from "@/lib/dates";
+
+import { Avatar, PictureField } from "./pictures";
 
 /** The Team page: who works here, their roles, hours and availability. */
 export function StaffPage({
@@ -96,8 +99,15 @@ export function StaffPage({
                   onClick={() => setOpen(e.id)}
                 >
                   <td className="p-2 font-medium">
-                    {e.display_name}
-                    {e.status === "inactive" && <span className="ml-2 text-xs">(left)</span>}
+                    <span className="flex items-center gap-2">
+                      <Avatar
+                        name={e.display_name}
+                        src={pictureUrl.photo(restaurantId, e.id, e.photo_version)}
+                        size={28}
+                      />
+                      {e.display_name}
+                      {e.status === "inactive" && <span className="text-xs">(left)</span>}
+                    </span>
                   </td>
                   <td className="p-2">
                     {e.skills.join(", ") || <em className="text-slate-400">none</em>}
@@ -136,6 +146,7 @@ export function StaffPage({
               skills={skills}
               person={person}
               onSkillAdded={reload}
+              onPhotoChanged={reload}
               onSaved={(saved) => {
                 if (saved.status === "inactive") setShowLeavers(true); // keep them on screen
                 reload();
@@ -166,6 +177,7 @@ function PersonForm({
   skills,
   person,
   onSkillAdded,
+  onPhotoChanged,
   onSaved,
   onClose,
   defaultHours = 40,
@@ -175,6 +187,7 @@ function PersonForm({
   person?: Employee;
   defaultHours?: number;
   onSkillAdded: () => void;
+  onPhotoChanged?: () => void;
   onSaved: (saved: Employee) => void;
   onClose: () => void;
 }) {
@@ -186,6 +199,7 @@ function PersonForm({
     employee_number: person?.employee_number ?? "",
     phone: person?.phone ?? "",
   });
+  const [photo, setPhoto] = useState(person?.photo_version ?? null);
   const [newRole, setNewRole] = useState("");
   const [message, setMessage] = useState<{ tone: "red" | "green"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -270,6 +284,28 @@ function PersonForm({
           Close
         </button>
       </div>
+
+      {person && (
+        <div className="mb-4">
+          <PictureField
+            label="Profile photo"
+            hasPicture={photo !== null}
+            preview={
+              <Avatar
+                name={form.display_name || person.display_name}
+                src={pictureUrl.photo(restaurantId, person.id, photo)}
+                size={64}
+              />
+            }
+            upload={(picture) => api.uploadPhoto(restaurantId, person.id, picture)}
+            remove={() => api.removePhoto(restaurantId, person.id)}
+            onChange={(version) => {
+              setPhoto(version);
+              onPhotoChanged?.();
+            }}
+          />
+        </div>
+      )}
 
       <div className="grid gap-3 text-sm sm:grid-cols-2">
         <Field label="Name">

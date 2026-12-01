@@ -5,9 +5,20 @@
 // is sent with every request.
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
-export type User = { id: number; email: string | null; is_guest: boolean };
+export type User = {
+  id: number;
+  email: string | null;
+  is_guest: boolean;
+  photo_version: string | null; // changes with the photo; null = none
+};
 
-export type Restaurant = { id: number; name: string; timezone: string; is_demo: boolean };
+export type Restaurant = {
+  id: number;
+  name: string;
+  timezone: string;
+  is_demo: boolean;
+  logo_version: string | null; // changes with the logo; null = none
+};
 
 export type Requirement = { role: string; count: number; min_count: number };
 
@@ -197,6 +208,7 @@ export type Employee = {
   skills: string[];
   employee_number: string | null;
   phone: string | null;
+  photo_version: string | null; // changes with the photo; null = none
 };
 
 export type EmployeeIn = {
@@ -292,6 +304,7 @@ export type Settings = {
   timezone: string;
   timezone_locked: boolean; // shifts exist, so the timezone can't change
   roles: Role[];
+  logo_version: string | null;
 };
 
 export type Rules = {
@@ -538,4 +551,36 @@ export const api = {
   logIn: (email: string, password: string) => post<User>("/auth/login", { email, password }),
   guest: () => post<User>("/auth/guest"),
   logOut: () => post<void>("/auth/logout"),
+
+  // Pictures: the body is the picture itself
+  uploadLogo: (restaurantId: number, picture: Blob) =>
+    putPicture(`/restaurants/${restaurantId}/logo`, picture),
+  removeLogo: (restaurantId: number) => request<void>(`/restaurants/${restaurantId}/logo`, { method: "DELETE" }),
+  uploadPhoto: (restaurantId: number, employeeId: number, picture: Blob) =>
+    putPicture(`/restaurants/${restaurantId}/employees/${employeeId}/photo`, picture),
+  removePhoto: (restaurantId: number, employeeId: number) =>
+    request<void>(`/restaurants/${restaurantId}/employees/${employeeId}/photo`, {
+      method: "DELETE",
+    }),
+  uploadMyPhoto: (picture: Blob) => putPicture("/auth/me/photo", picture),
+  removeMyPhoto: () => request<void>("/auth/me/photo", { method: "DELETE" }),
+};
+
+function putPicture(path: string, picture: Blob) {
+  return request<{ version: string }>(path, {
+    method: "PUT",
+    body: picture,
+    headers: { "Content-Type": "application/octet-stream" },
+  });
+}
+
+/** Where a picture can be shown from, or null when there's none. */
+export const pictureUrl = {
+  logo: (restaurantId: number, version: string | null) =>
+    version ? `${API_URL}/restaurants/${restaurantId}/logo?v=${version}` : null,
+  photo: (restaurantId: number, employeeId: number, version: string | null) =>
+    version
+      ? `${API_URL}/restaurants/${restaurantId}/employees/${employeeId}/photo?v=${version}`
+      : null,
+  me: (version: string | null) => (version ? `${API_URL}/auth/me/photo?v=${version}` : null),
 };

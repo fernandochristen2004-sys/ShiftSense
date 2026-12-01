@@ -876,7 +876,12 @@ export function Dashboard() {
         <SettingsPage key={restaurantId} restaurantId={restaurantId} onChanged={restaurantChanged} />
       )}
       {tab === "account" && user && (
-        <AccountPage user={user} onSignUp={() => setSigningUp(true)} onDeleted={accountDeleted} />
+        <AccountPage
+          user={user}
+          onSignUp={() => setSigningUp(true)}
+          onDeleted={accountDeleted}
+          onUserChanged={setUser}
+        />
       )}
       {!setup && tab === "help" && <HelpPage />}
 
