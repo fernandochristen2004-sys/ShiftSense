@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { pictureUrl, type Restaurant, type User } from "@/lib/api";
 
-import { Avatar, Logo } from "./pictures";
+import { Avatar } from "./pictures";
 
 export type Page =
   | "schedule"
@@ -28,10 +28,9 @@ export const PAGE_TITLES: Record<Page, string> = {
 };
 
 const MAIN: Page[] = ["schedule", "team", "rules", "templates", "history"];
-const BOTTOM: Page[] = ["settings", "help"];
 
 /** Small outline icons, one per page (24×24, drawn with the text colour). */
-function Icon({ name }: { name: Page | "fold" | "unfold" | "menu" }) {
+function Icon({ name }: { name: Page | "fold" | "unfold" | "menu" | "close" }) {
   const paths: Record<string, React.ReactNode> = {
     schedule: (
       <>
@@ -77,8 +76,9 @@ function Icon({ name }: { name: Page | "fold" | "unfold" | "menu" }) {
         <path d="M4 21a8 8 0 0 1 16 0" />
       </>
     ),
-    fold: <path d="M15 6l-6 6 6 6" />,
-    unfold: <path d="M9 6l6 6-6 6" />,
+    fold: <path d="M11 6l-6 6 6 6M19 6l-6 6 6 6" />,
+    unfold: <path d="M13 6l6 6-6 6M5 6l6 6-6 6" />,
+    close: <path d="M6 6l12 12M18 6L6 18" />,
     menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   };
   return (
@@ -97,9 +97,23 @@ function Icon({ name }: { name: Page | "fold" | "unfold" | "menu" }) {
   );
 }
 
-function initials(name: string): string {
-  const words = name.split(/\s+/).filter(Boolean);
-  return (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase();
+/** The ShiftSense mark: an orange grid, one spot filled and moving up. */
+export function ShiftSenseMark({ size = 32 }: { size?: number }) {
+  const cells = [
+    [24, 26], [50, 26], [76, 26], [24, 52], [50, 52], [24, 78], [50, 78],
+  ];
+  return (
+    <svg viewBox="6 6 108 108" width={size} height={size} className="flex-none" aria-hidden="true">
+      <rect x="6" y="6" width="108" height="108" rx="26" fill="#F26A2E" />
+      {cells.map(([x, y]) => (
+        <rect key={`${x}-${y}`} x={x} y={y} width="20" height="20" rx="5" fill="#fff" fillOpacity=".38" />
+      ))}
+      <rect x="76" y="52" width="20" height="20" rx="5" fill="#fff" />
+      <rect x="76" y="78" width="20" height="20" rx="5" fill="#141414" />
+      <path d="M86 93V84" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
+      <polygon points="86,80 81,86 91,86" fill="#fff" />
+    </svg>
+  );
 }
 
 /** Remembered between visits, in this browser only (storage can be unavailable). */
@@ -127,38 +141,63 @@ function useCollapsed(): [boolean, (value: boolean) => void] {
 
 export function Sidebar({
   page,
-  restaurant,
   onPage,
   mobileOpen,
   onMobileClose,
 }: {
   page: Page;
-  restaurant: Restaurant | null;
   onPage: (page: Page) => void;
   mobileOpen: boolean;
   onMobileClose: () => void;
 }) {
   const [collapsed, setCollapsed] = useCollapsed();
 
-  function item(name: Page, small: boolean) {
-    const on = page === name;
+  function go(name: Page) {
+    onPage(name);
+    onMobileClose();
+  }
+
+  function item(name: Page, small: boolean, label = PAGE_TITLES[name]) {
+    const on = page === name || (name === "settings" && page === "account");
     return (
       <button
         key={name}
-        onClick={() => {
-          onPage(name);
-          onMobileClose();
-        }}
-        title={small ? PAGE_TITLES[name] : undefined}
+        onClick={() => go(name === "settings" ? "account" : name)}
+        title={small ? label : undefined}
         aria-current={on ? "page" : undefined}
-        className={`flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left text-sm ${
+        className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${
+          small ? "justify-center" : ""
+        } ${
           on
-            ? "bg-slate-200/70 font-medium text-slate-900"
-            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            ? "bg-brand-50 font-semibold text-brand-700"
+            : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
         }`}
       >
-        <Icon name={name} />
-        {!small && <span>{PAGE_TITLES[name]}</span>}
+        <span className={on ? "text-brand-600" : "text-slate-500"}>
+          <Icon name={name} />
+        </span>
+        {!small && <span>{label}</span>}
+      </button>
+    );
+  }
+
+  /** My account and Restaurant, under Settings. */
+  function subItem(name: Page, label: string) {
+    const on = page === name;
+    return (
+      <button
+        key={`sub-${name}`}
+        onClick={() => go(name)}
+        aria-current={on ? "page" : undefined}
+        className={`flex w-full items-center gap-2.5 rounded-lg py-1.5 pl-10 pr-3 text-left text-[13px] ${
+          on ? "bg-brand-50/60 font-semibold text-brand-700" : "text-slate-600 hover:bg-slate-100"
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className={`h-1.5 w-1.5 rounded-full ${on ? "bg-brand-600" : "bg-slate-300"}`}
+        />
+        {label}
       </button>
     );
   }
@@ -167,52 +206,34 @@ export function Sidebar({
     return (
       <nav
         aria-label="Main"
-        className={`flex h-full flex-col gap-1 border-r border-slate-200 bg-white p-2 ${
-          small ? "w-14" : "w-56"
+        className={`flex h-full flex-col gap-1 border-r border-slate-200 bg-white px-3 py-4 ${
+          small ? "w-[76px]" : "w-60"
         }`}
       >
-        <div className="mb-2 flex items-center gap-2 px-1 py-1">
-          {restaurant?.logo_version ? (
-            <Logo src={pictureUrl.logo(restaurant.id, restaurant.logo_version)} size={32} />
-          ) : (
-            <div
-              className="flex h-8 w-8 flex-none items-center justify-center rounded-md bg-orange-100 text-xs font-semibold text-orange-800"
-              aria-hidden="true"
-            >
-              {restaurant ? initials(restaurant.name) : "SS"}
-            </div>
-          )}
+        <div
+          className={`mb-4 flex items-center gap-2.5 px-1 ${small ? "flex-col" : ""}`}
+        >
+          <ShiftSenseMark size={32} />
           {!small && (
-            <div className="min-w-0 grow">
-              <p className="truncate text-sm font-semibold text-slate-900">
-                {restaurant?.name ?? "ShiftSense"}
-              </p>
-              <p className="truncate text-xs text-slate-500">ShiftSense</p>
-            </div>
+            <span className="grow text-lg tracking-tight text-[#141414]">
+              <b className="font-bold">Shift</b>Sense
+            </span>
           )}
-          {!small && (
-            <button
-              onClick={mobile ? onMobileClose : () => setCollapsed(true)}
-              className="rounded p-1 text-slate-500 hover:bg-slate-100"
-              aria-label={mobile ? "Close menu" : "Collapse sidebar"}
-            >
-              <Icon name="fold" />
-            </button>
-          )}
-        </div>
-        {small && (
           <button
-            onClick={() => setCollapsed(false)}
-            className="mb-1 flex items-center justify-center rounded-md p-2 text-slate-500 hover:bg-slate-100"
-            aria-label="Expand sidebar"
-            title="Expand"
+            onClick={mobile ? onMobileClose : () => setCollapsed(!small)}
+            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"
+            aria-label={mobile ? "Close menu" : small ? "Expand sidebar" : "Collapse sidebar"}
+            title={mobile ? undefined : small ? "Expand" : "Collapse"}
           >
-            <Icon name="unfold" />
+            <Icon name={mobile ? "close" : small ? "unfold" : "fold"} />
           </button>
-        )}
+        </div>
         {MAIN.map((name) => item(name, small))}
         <div className="grow" />
-        {BOTTOM.map((name) => item(name, small))}
+        {item("settings", small)}
+        {!small && subItem("account", "My account")}
+        {!small && subItem("settings", "Restaurant")}
+        {item("help", small)}
       </nav>
     );
   }
@@ -226,11 +247,11 @@ export function Sidebar({
       {mobileOpen && (
         <div className="fixed inset-0 z-40 md:hidden">
           <button
-            className="absolute inset-0 bg-slate-900/30"
+            className="absolute inset-0 bg-slate-900/45"
             onClick={onMobileClose}
             aria-label="Close menu"
           />
-          <div className="relative h-full w-56">{panel(false, true)}</div>
+          <div className="relative h-full w-72 shadow-xl">{panel(false, true)}</div>
         </div>
       )}
     </>
@@ -241,7 +262,7 @@ export function MenuButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       onClick={onClick}
-      className="rounded-md border border-slate-300 bg-white p-1.5 text-slate-600 md:hidden"
+      className="rounded-lg p-1.5 text-slate-700 hover:bg-slate-100 md:hidden"
       aria-label="Open menu"
     >
       <Icon name="menu" />

@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { api, ApiError, type User } from "@/lib/api";
+import { input } from "./ui";
 
 type Mode = "login" | "signup";
 
@@ -60,7 +61,7 @@ export function AuthScreen({
       <h1 className="text-2xl font-semibold">ShiftSense</h1>
       <p className="mb-5 text-sm text-slate-500">
         {guest
-          ? "Sign up to keep what you made in the demo."
+          ? "Sign up to keep your demo work."
           : "Scheduling that recovers from call-outs"}
       </p>
 
@@ -71,7 +72,7 @@ export function AuthScreen({
             role="tab"
             aria-selected={mode === m}
             className={`flex-1 rounded py-1.5 ${
-              mode === m ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+              mode === m ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100"
             }`}
             onClick={() => switchTo(m)}
             type="button"
@@ -131,7 +132,7 @@ export function AuthScreen({
         )}
 
         <button
-          className="w-full rounded-md bg-slate-900 py-2 font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+          className="w-full rounded-md bg-brand-600 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-50"
           disabled={busy}
           type="submit"
         >
@@ -172,4 +173,3 @@ export function AuthScreen({
   );
 }
 
-const input = "w-full rounded-md border border-slate-300 bg-white px-2 py-1.5";

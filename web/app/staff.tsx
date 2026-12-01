@@ -15,6 +15,7 @@ import {
 import { describeWindow, formatDate, hhmm, LONG_HOURS, showTime, WEEKDAYS } from "@/lib/dates";
 
 import { Avatar, PictureField } from "./pictures";
+import { card, input, primary, secondary } from "./ui";
 
 /** The Team page: who works here, their roles, hours and availability. */
 export function StaffPage({
@@ -93,8 +94,8 @@ export function StaffPage({
               {staff.map((e) => (
                 <tr
                   key={e.id}
-                  className={`cursor-pointer border-t border-slate-100 hover:bg-amber-50 ${
-                    open === e.id ? "bg-amber-100" : ""
+                  className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${
+                    open === e.id ? "bg-brand-50" : ""
                   } ${e.status === "inactive" ? "text-slate-400" : ""}`}
                   onClick={() => setOpen(e.id)}
                 >
@@ -112,7 +113,7 @@ export function StaffPage({
                   <td className="p-2">
                     {e.skills.join(", ") || <em className="text-slate-400">none</em>}
                   </td>
-                  <td className="p-2 text-right tabular-nums" title="Target / most hours a week">
+                  <td className="p-2 text-right tabular-nums" title="Hours (target / max)">
                     {e.target_hours !== null ? `${e.target_hours} / ` : ""}
                     {e.max_hours} h
                   </td>
@@ -161,8 +162,8 @@ export function StaffPage({
           </div>
         )}
         {open === null && (
-          <p className="rounded-lg border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">
-            Click someone to edit them, or add a new person.
+          <p className="hidden rounded-lg border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 lg:block">
+            Pick someone to edit.
           </p>
         )}
       </section>
@@ -246,7 +247,7 @@ function PersonForm({
         tone: "green",
         text: person
           ? "Saved."
-          : "Added. Now give them weekly hours; without hours they can't be scheduled.",
+          : "Added. Set their weekly hours next.",
       });
       onSaved(saved);
     } catch (e) {
@@ -265,7 +266,7 @@ function PersonForm({
         tone: "green",
         text:
           status === "inactive"
-            ? "Marked as left. Update the schedule to take them off any published shifts."
+            ? "Marked as left. Update the schedule to remove them."
             : "Welcome back. They can be scheduled again.",
       });
       onSaved(saved);
@@ -361,7 +362,7 @@ function PersonForm({
               key={skill.id}
               className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 ${
                 form.skills.includes(skill.name)
-                  ? "border-amber-500 bg-amber-100"
+                  ? "border-brand-600 bg-brand-50 text-brand-700"
                   : "border-slate-300 bg-white"
               }`}
             >
@@ -443,14 +444,14 @@ function AvailabilityEditor({ restaurantId, person }: { restaurantId: number; pe
   async function saveWeekly() {
     setMessage(null);
     if (rules.some((r) => !r.start_time || !r.end_time)) {
-      setMessage({ tone: "red", text: "Fill in both times on every row, or remove the row." });
+      setMessage({ tone: "red", text: "Every row needs a start and an end." });
       return;
     }
     try {
       const saved = await api.setWeekly(restaurantId, person.id, rules);
       setAvailability(saved);
       setRules(saved.weekly.map(trimRule));
-      setMessage({ tone: "green", text: "Weekly hours saved. Update the schedule to use them." });
+      setMessage({ tone: "green", text: "Saved. Update the schedule to apply." });
     } catch (e) {
       setMessage({ tone: "red", text: (e as ApiError).message });
     }
@@ -462,8 +463,8 @@ function AvailabilityEditor({ restaurantId, person }: { restaurantId: number; pe
     <div className={card}>
       <h3 className="mb-1 font-semibold">Weekly hours</h3>
       <p className="mb-3 text-xs text-slate-500">
-        When {person.display_name} can work, every week. An end earlier than the start runs past
-        midnight (16:00 to 02:00); the same start and end means all day (00:00 to 00:00).
+        When {person.display_name} can work, every week. 4 PM to 2 AM runs overnight. Same start
+        and end means all day.
       </p>
 
       {rules.length === 0 && (
@@ -593,8 +594,8 @@ function DaysOff({
 
   return (
     <div className="mt-6 border-t border-slate-200 pt-4">
-      <h3 className="mb-1 font-semibold">Days off and changed hours</h3>
-      <p className="mb-3 text-xs text-slate-500">These replace the weekly hours on that date.</p>
+      <h3 className="mb-1 font-semibold">Days off</h3>
+      <p className="mb-3 text-xs text-slate-500">Replaces their weekly hours on that date.</p>
 
       {availability.exceptions.length > 0 && (
         <ul className="mb-3 space-y-1 text-sm">
@@ -687,7 +688,7 @@ function WindowNote({ start, end, weekday }: { start: string; end: string; weekd
     <p className={`mt-0.5 pl-1 text-xs ${suspicious ? "text-amber-700" : "text-slate-500"}`}>
       {window.text}
       {window.overnight && !suspicious && " (overnight)"}
-      {window.hours > LONG_HOURS && ". That's a long time: check AM and PM."}
+      {window.hours > LONG_HOURS && ". Check AM and PM."}
     </p>
   );
 }
@@ -723,9 +724,3 @@ function Message({ tone, text }: { tone: "red" | "green"; text: string }) {
   );
 }
 
-const card = "rounded-lg border border-slate-200 bg-white p-4";
-const input = "w-full rounded-md border border-slate-300 bg-white px-2 py-1.5";
-const primary =
-  "rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50";
-const secondary =
-  "rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-50";

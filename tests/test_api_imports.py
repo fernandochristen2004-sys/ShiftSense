@@ -126,7 +126,7 @@ def test_no_ai_set_up_on_the_server(client, base, monkeypatch):
     response = _upload(client, base)
 
     assert response.status_code == 503
-    assert "isn't set up" in response.json()["detail"]["message"]
+    assert "aren't available" in response.json()["detail"]["message"]
 
 
 def test_not_a_schedule(client, base, reader):

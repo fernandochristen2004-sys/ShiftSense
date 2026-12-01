@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { api, ApiError, type Shift, type ShiftIn, type Skill } from "@/lib/api";
 import { addDays, describeWindow, formatDay, hhmm, LONG_HOURS } from "@/lib/dates";
+import { field as input } from "./ui";
 
 type Need = { role: string; count: string; min_count: string };
 
@@ -107,7 +108,7 @@ export function ShiftEditor({
     run(async () => {
       if (!shift) return "";
       await api.deleteShift(restaurantId, shift.id);
-      return "Shift removed. Update the schedule to take anyone off it.";
+      return "Shift removed. Update the schedule to apply.";
     });
 
   return (
@@ -224,7 +225,7 @@ export function ShiftEditor({
 
       <div className="mt-4 flex items-center gap-2">
         <button
-          className="rounded-md bg-sky-700 px-3 py-1.5 font-medium text-white hover:bg-sky-800 disabled:opacity-50"
+          className="rounded-md bg-brand-600 px-3 py-1.5 font-medium text-white hover:bg-brand-700 disabled:opacity-50"
           disabled={saving}
           onClick={save}
         >
@@ -254,7 +255,7 @@ function ShiftLength({ date, start, end }: { date: string; start: string; end: s
     <p className={`mt-1 text-xs ${tooLong ? "text-red-700" : "text-slate-500"}`}>
       {window.text}
       {window.overnight && !tooLong && " (ends the next day)"}
-      {window.hours > LONG_HOURS && `. Shifts can be at most ${LONG_HOURS} hours: check AM and PM.`}
+      {window.hours > LONG_HOURS && `. Max ${LONG_HOURS} hours. Check AM and PM.`}
     </p>
   );
 }
@@ -275,4 +276,3 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-const input = "rounded-md border border-slate-300 bg-white px-2 py-1.5";

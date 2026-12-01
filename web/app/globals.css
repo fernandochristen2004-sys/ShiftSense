@@ -1,5 +1,91 @@
 @import "tailwindcss";
 
+/*
+ * E · Clear: the ShiftSense palette.
+ * Each colour has one job, so the screen reads at a glance:
+ *   brand (indigo)  something to do or something chosen: buttons, the page you're on, links
+ *   amber (yellow)  needs attention: open spots, missing hours
+ *   red / emerald   removed / added in a change, errors / success
+ *   blue            "look here": the shift you asked to see
+ *   slate (grays)   everything else
+ * Tailwind's slate, sky, amber, emerald and red are redefined here, so every
+ * page picks the palette up from the class names it already uses.
+ */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-200: #c7d7fe;
+  --color-brand-300: #a4bcfd;
+  --color-brand-500: #6172f3;
+  --color-brand-600: #4338ca;
+  --color-brand-700: #3730a3;
+  --color-brand-800: #2d2a8c;
+
+  --color-slate-50: #f9fafb;
+  --color-slate-100: #f2f4f7;
+  --color-slate-200: #eaecf0;
+  --color-slate-300: #d0d5dd;
+  --color-slate-400: #98a2b3;
+  --color-slate-500: #667085;
+  --color-slate-600: #475467;
+  --color-slate-700: #344054;
+  --color-slate-800: #1d2939;
+  --color-slate-900: #101828;
+  --color-slate-950: #0c111d;
+
+  /* Information and selection read as brand. */
+  --color-sky-50: #eef2ff;
+  --color-sky-100: #e0e7ff;
+  --color-sky-200: #c7d7fe;
+  --color-sky-300: #a4bcfd;
+  --color-sky-400: #8098f9;
+  --color-sky-500: #6172f3;
+  --color-sky-600: #4338ca;
+  --color-sky-700: #3730a3;
+  --color-sky-800: #2d2a8c;
+  --color-sky-900: #1e1b4b;
+
+  /* Attention is yellow, far enough from the orange logo not to be mistaken for it. */
+  --color-amber-50: #fefbe8;
+  --color-amber-100: #fef7c3;
+  --color-amber-200: #feee95;
+  --color-amber-300: #fde272;
+  --color-amber-400: #fac515;
+  --color-amber-500: #eaaa08;
+  --color-amber-600: #ca8504;
+  --color-amber-700: #a15c07;
+  --color-amber-800: #854a0e;
+  --color-amber-900: #713b12;
+
+  --color-emerald-50: #ecfdf3;
+  --color-emerald-100: #dcfae6;
+  --color-emerald-200: #abefc6;
+  --color-emerald-300: #75e0a7;
+  --color-emerald-500: #17b26a;
+  --color-emerald-600: #079455;
+  --color-emerald-700: #067647;
+  --color-emerald-800: #085d3a;
+  --color-emerald-900: #074d31;
+
+  --color-red-50: #fef3f2;
+  --color-red-100: #fee4e2;
+  --color-red-200: #fecdca;
+  --color-red-300: #fda29b;
+  --color-red-400: #f97066;
+  --color-red-500: #f04438;
+  --color-red-600: #d92d20;
+  --color-red-700: #b42318;
+  --color-red-800: #912018;
+  --color-red-900: #7a271a;
+
+  /* "Look here": the shift you asked to see. */
+  --color-blue-50: #eff8ff;
+  --color-blue-500: #2e90fa;
+}
+
 body {
-  font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01"; /* Inter's clearer 1 and a */
 }

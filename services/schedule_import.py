@@ -429,7 +429,7 @@ def save_import(
         raise ValueError("There are no shifts to save. Add at least one row.")
     record = session.get(db.ScheduleImport, import_id)
     if record is None or record.restaurant_id != restaurant_id:
-        raise LookupError(f"Import {import_id} not found.")
+        raise LookupError("That upload no longer exists. Reload the page.")
     if record.status == "saved":
         raise ConflictError("This import has already been saved.")
     if record.status != "read":

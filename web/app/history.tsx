@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { api, ApiError, type ScheduleSummary } from "@/lib/api";
-import { formatDate } from "@/lib/dates";
+import { formatDate, spots } from "@/lib/dates";
 
 import { card, Message, PageHeading, secondary } from "./ui";
 
@@ -47,15 +47,14 @@ export function HistoryPage({
     <div className="max-w-3xl">
       <PageHeading
         title="History"
-        text={`Every version of the week of ${formatDate(week)}, newest first: drafts, the published schedule and the ones it replaced. Change the week with the arrows at the top.`}
+        text={`Every version of the week of ${formatDate(week)}, newest first.`}
       />
 
       {versions === null && !error && <p className="text-sm text-slate-500">Loading…</p>}
 
       {versions?.length === 0 && (
         <div className="rounded-lg border border-dashed border-slate-300 p-10 text-center text-sm text-slate-600">
-          <p className="font-medium text-slate-800">No schedule for this week yet</p>
-          <p className="mt-1">Versions appear here once you create a schedule for the week.</p>
+          <p className="font-medium text-slate-800">No versions yet</p>
         </div>
       )}
 
@@ -78,8 +77,8 @@ export function HistoryPage({
                   </p>
                   <p className="mt-0.5 text-sm text-slate-500">
                     {empty === 0
-                      ? "Every seat filled"
-                      : `${empty} empty seat${empty === 1 ? "" : "s"}`}
+                      ? "Every spot filled"
+                      : spots(empty)}
                   </p>
                 </div>
               </li>

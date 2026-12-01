@@ -84,8 +84,7 @@ def update_shift(
     moving = any(value is not UNSET for value in (local_date, start_time, end_time))
     if (moving or needs is not UNSET) and _was_published(session, shift.id):
         raise ConflictError(
-            "This shift is on a published schedule, so its times and staffing can't change. "
-            "Cancel it and add a new shift instead."
+            "Published shifts can't change. Cancel it and add a new one."
         )
 
     # Check everything first, so a refused change leaves the shift untouched.
@@ -155,7 +154,7 @@ def shift_needs(session: Session, shift_ids: list[int]) -> dict[int, list[Need]]
 def _active_shift(session: Session, restaurant_id: int, shift_id: int) -> db.Shift:
     shift = session.get(db.Shift, shift_id)
     if shift is None or shift.restaurant_id != restaurant_id or shift.status != "active":
-        raise LookupError(f"Shift {shift_id} not found.")
+        raise LookupError("That shift no longer exists. Reload the page.")
     return shift
 
 

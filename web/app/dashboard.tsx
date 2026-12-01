@@ -12,6 +12,7 @@ import {
   type Candidate,
   type Explanation,
   type OptionsReport,
+  pictureUrl,
   type RepairOption,
   type Restaurant,
   type RiskReport,
@@ -23,7 +24,7 @@ import {
   type User,
   serverDown,
 } from "@/lib/api";
-import { addDays, formatDate, formatDay, shiftCount, showTime, thisMonday } from "@/lib/dates";
+import { addDays, formatDate, formatDay, shiftCount, showTime, spots, thisMonday } from "@/lib/dates";
 
 import { AccountPage } from "./account";
 import { AuthScreen } from "./auth";
@@ -35,7 +36,8 @@ import { HistoryPage } from "./history";
 import { RulesPage } from "./rules";
 import { SettingsPage } from "./settings";
 import { ShiftEditor } from "./shift-editor";
-import { AccountMenu, MenuButton, PAGE_TITLES, type Page, Sidebar } from "./sidebar";
+import { Logo } from "./pictures";
+import { AccountMenu, MenuButton, PAGE_TITLES, type Page, ShiftSenseMark, Sidebar } from "./sidebar";
 import { StaffPage } from "./staff";
 import { TemplatesPage } from "./templates";
 
@@ -70,7 +72,7 @@ type Upload = {
   file: string;
   unplaced: Unplaced[];
   fromFile: Assignment[]; // who was placed from the file, to tell who Fill added
-  stuck?: boolean; // Fill found nobody for the empty seats; offer it again after staff changes
+  stuck?: boolean; // Fill found nobody for the open spots; offer it again after staff changes
 };
 
 /** The shift form: adding one, or editing one. */
@@ -275,7 +277,7 @@ export function Dashboard() {
       setSelection(null);
       setWhy({
         explanation: personRisk.why,
-        title: "If they call out, nobody can replace them",
+        title: "No cover if they call out",
         callOut: next,
       });
     } else {
@@ -287,7 +289,7 @@ export function Dashboard() {
   /** Simulate a call-out for every assignment and mark the risky ones. */
   async function checkRisk() {
     if (restaurantId === null) return;
-    setBusy("Simulating a call-out for every shift… This can take up to a minute.");
+    setBusy("Checking every person… This takes up to a minute.");
     setError(null);
     setNotice(null);
     setWhy(null);
@@ -325,14 +327,14 @@ export function Dashboard() {
           explanation: report.why,
           title:
             report.options.length > 0
-              ? "Nobody can fill this spot. The best repair leaves it empty"
-              : "No repair possible. The call-out is recorded; cancel it below if plans change",
+              ? "No one can fill this spot. It stays open."
+              : "No cover found. Leave it open, or cancel the call-out.",
         });
       }
       if (report.options.length > 0) {
         setProposal({ calledOut: selection, report, selected: 0 });
       } else if (!report.why) {
-        setError("No repair possible. The call-out is recorded; cancel it below if plans change.");
+        setError("No cover found. Leave it open, or cancel the call-out.");
       }
       setSelection(null);
       setReloads((n) => n + 1); // refresh the call-out list
@@ -353,7 +355,7 @@ export function Dashboard() {
       setProposal(null);
       setRisk(null);
       setWhy(null);
-      setNotice("Call-out cancelled. Repairs and risk checks no longer include it.");
+      setNotice("Call-out cancelled.");
       setReloads((n) => n + 1);
     } catch (e) {
       setError((e as ApiError).message);
@@ -379,7 +381,7 @@ export function Dashboard() {
       );
       if (!saved.schedule) {
         setError(
-          "That option is no longer possible. Record the call-out again to see new options.",
+          "That option expired. Record the call-out again.",
         );
         setProposal(null);
         return;
@@ -432,9 +434,7 @@ export function Dashboard() {
           });
         } else {
           setError(
-            "No schedule is possible. Every shift has enough people on paper, so it's a mix of " +
-              "rules (max hours, rest between shifts): try lowering a shift's minimum or " +
-              "giving staff more hours.",
+            "No schedule fits your rules. Lower a shift's minimum or give people more hours.",
           );
         }
         return;
@@ -502,9 +502,9 @@ export function Dashboard() {
     const also = added.length > 0 ? `, and added ${added.join(" and ")}` : "";
     const hours =
       saved.staff_added.length > 0
-        ? ` New people start as available any time: set days they can't work on the Team page.`
+        ? " New staff can work any time. Set their days off on the Team page."
         : "";
-    const tip = " Tip: save this week as a template to reuse it.";
+    const tip = " Tip: save this week as a template.";
     setReloads((n) => n + 1);
 
     if (saved.schedule_id !== null && restaurantId !== null) {
@@ -520,8 +520,8 @@ export function Dashboard() {
         setPendingUpload({ draftId: draft.id, upload });
         setUpdate({ draft, first: true, upload });
         setNotice(
-          `Added ${shiftCount(saved.shifts.length)} from ${file}${also}. Check the schedule below, ` +
-            `${saved.unplaced.length > 0 ? "fill any empty seats, " : ""}then publish.${hours}${tip}`,
+          `Added ${shiftCount(saved.shifts.length)} from ${file}${also}. Check it, ` +
+            `${saved.unplaced.length > 0 ? "fill any open spots, " : ""}then publish.${hours}${tip}`,
         );
       } catch (e) {
         setError((e as ApiError).message);
@@ -530,16 +530,16 @@ export function Dashboard() {
     }
     setNotice(
       `Added ${shiftCount(saved.shifts.length)} from ${file}${also}. ` +
-        (saved.not_saved ?? "Click Create schedule to staff them.") +
+        (saved.not_saved ?? "Next: Create schedule.") +
         hours +
         tip,
     );
   }
 
-  /** Fill an uploaded draft's empty seats, keeping everyone placed from the file. */
+  /** Fill an uploaded draft's open spots, keeping everyone placed from the file. */
   async function fillSeats() {
     if (!update || restaurantId === null) return;
-    setBusy("Filling empty seats…");
+    setBusy("Filling open spots…");
     setError(null);
     setNotice(null);
     try {
@@ -560,7 +560,7 @@ export function Dashboard() {
         setPendingUpload({ draftId: next.draft.id, upload: { ...next.upload, stuck: false } });
       if (filled > 0)
         setNotice(
-          `Filled ${filled} empty seat${filled === 1 ? "" : "s"}. Everyone from your file stayed where they were.`,
+          `Filled ${spots(filled)}. People from your file stayed in place.`,
         );
     } catch (e) {
       setError((e as ApiError).message);
@@ -572,25 +572,25 @@ export function Dashboard() {
   const copyLastWeek = () =>
     buildWeek("Copying last week's shifts…", async () => {
       const shifts = await api.copyShifts(restaurantId!, week, addDays(week, -7));
-      return `Copied ${shiftCount(shifts.length)} from last week. Click Create schedule to staff them.`;
+      return `Copied ${shiftCount(shifts.length)}. Next: Create schedule.`;
     });
 
   const addTemplateWeek = (template: Template) =>
     buildWeek(`Adding "${template.name}"…`, async () => {
       const shifts = await api.applyTemplate(restaurantId!, week, template.id);
-      return `Added ${shiftCount(shifts.length)} from "${template.name}". Click Create schedule to staff them.`;
+      return `Added ${shiftCount(shifts.length)} from "${template.name}". Next: Create schedule.`;
     });
 
   const deleteTemplate = (template: Template) =>
     buildWeek("Deleting template…", async () => {
       await api.deleteTemplate(restaurantId!, template.id);
-      return `Deleted the template "${template.name}". Weeks made from it keep their shifts.`;
+      return `"${template.name}" deleted. Past weeks keep their shifts.`;
     });
 
   const saveTemplate = (name: string) =>
     buildWeek("Saving template…", async () => {
       const template = await api.saveTemplate(restaurantId!, name, week);
-      return `Saved "${template.name}" (${shiftCount(template.shift_count)}). Use it on any empty week.`;
+      return `Template "${template.name}" saved.`;
     });
 
   function created(restaurant: Restaurant, start: Start) {
@@ -684,7 +684,7 @@ export function Dashboard() {
     setError(null);
     try {
       enterDemo(await api.openDemo(reset));
-      if (reset) setNotice("Fresh demo ready: everything is back to the start.");
+      if (reset) setNotice("Demo reset.");
     } catch (e) {
       setError((e as ApiError).message);
     } finally {
@@ -715,7 +715,7 @@ export function Dashboard() {
       <div className="mx-auto max-w-sm p-10 text-center text-sm text-slate-600" role="status">
         <p className="font-medium text-slate-800">Starting ShiftSense…</p>
         <p className="mt-2">
-          The free server sleeps when nobody&apos;s using it. Waking it up can take up to a minute.
+          Starting up. This can take a minute.
         </p>
       </div>
     ) : (
@@ -743,7 +743,6 @@ export function Dashboard() {
       {!setup && (
         <Sidebar
           page={tab}
-          restaurant={restaurant}
           onPage={switchTab}
           mobileOpen={menuOpen}
           onMobileClose={() => setMenuOpen(false)}
@@ -751,30 +750,31 @@ export function Dashboard() {
       )}
     <main className="mx-auto w-full min-w-0 max-w-7xl grow p-6">
       {demo && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm text-brand-800">
           <span className="grow">
             {user?.is_guest
-              ? "You're trying ShiftSense as a guest. Sign up to keep your work and set up your own restaurant."
-              : "You're in the demo: a made-up bistro to try things out."}
-            {mine && ` Nothing here touches ${mine.name}.`}
+              ? "You're a guest. Sign up to keep your work."
+              : mine
+                ? `Demo restaurant. Nothing here touches ${mine.name}.`
+                : "Demo restaurant. Nothing here is real."}
           </span>
           {user?.is_guest ? (
             <button
-              className="rounded-md bg-slate-900 px-3 py-1 font-medium text-white hover:bg-slate-700"
+              className="rounded-md bg-brand-600 px-3 py-1 font-medium text-white hover:bg-brand-700"
               onClick={() => setSigningUp(true)}
             >
               Sign up
             </button>
           ) : (
             <button
-              className="rounded-md border border-amber-400 bg-white px-3 py-1 hover:bg-amber-100"
+              className="rounded-md border border-brand-200 bg-white px-3 py-1 hover:bg-brand-100"
               onClick={leaveDemo}
             >
               ← {mine ? `Back to ${mine.name}` : "Back to setup"}
             </button>
           )}
           <button
-            className="rounded-md border border-amber-400 bg-white px-3 py-1 hover:bg-amber-100"
+            className="rounded-md border border-brand-200 bg-white px-3 py-1 hover:bg-brand-100"
             onClick={() => openDemo(true)}
             title="Start the demo again from scratch"
           >
@@ -783,62 +783,74 @@ export function Dashboard() {
         </div>
       )}
 
-      <header className="mb-6 flex flex-wrap items-center gap-3">
-        {!setup && <MenuButton onClick={() => setMenuOpen(true)} />}
-        <div className="grow">
-          <h1 className="text-2xl font-semibold">{setup ? "ShiftSense" : PAGE_TITLES[tab]}</h1>
-          <p className="text-sm text-slate-500">
-            {setup
-              ? "New restaurant"
-              : restaurant
-                ? `${restaurant.name} · ${restaurant.timezone}`
-                : "Loading…"}
-          </p>
+      <header className="mb-6 flex flex-col gap-3">
+        <div className="flex items-center gap-3">
+          {!setup && <MenuButton onClick={() => setMenuOpen(true)} />}
+          {setup ? (
+            <span className="flex items-center gap-2.5">
+              <ShiftSenseMark size={28} />
+              <span className="text-[15px] text-[#141414]">
+                <b>Shift</b>Sense
+              </span>
+            </span>
+          ) : (
+            restaurant && (
+              <span className="flex min-w-0 items-center gap-2.5">
+                <Logo src={pictureUrl.logo(restaurant.id, restaurant.logo_version)} size={30} />
+                <span className="truncate text-[15px] font-semibold text-slate-900">
+                  {restaurant.name}
+                </span>
+              </span>
+            )
+          )}
+          <span className="grow" />
+          {!setup && !demo && mine && (
+            <button
+              className="text-sm text-sky-800 hover:underline"
+              onClick={() => openDemo(false)}
+              title="Sample bistro, 25 people"
+            >
+              Try the demo
+            </button>
+          )}
+          {user && (
+            <AccountMenu
+              user={user}
+              mine={mine}
+              inDemo={demo !== null}
+              pages={!setup}
+              onPage={switchTab}
+              onOpenDemo={() => openDemo(false)}
+              onLeaveDemo={leaveDemo}
+              onSignUp={() => setSigningUp(true)}
+              onLogOut={logOut}
+            />
+          )}
         </div>
-
-        {(tab === "schedule" || tab === "templates" || tab === "history") && !setup && (
-          <div className="flex items-center rounded-md border border-slate-300 bg-white text-sm">
-            <button
-              className="px-3 py-1.5 hover:bg-slate-100"
-              onClick={() => keepImport(() => setWeek(addDays(week, -7)))}
-              aria-label="Previous week"
-            >
-              ‹
-            </button>
-            <span className="px-2">Week of {formatDate(week)}</span>
-            <button
-              className="px-3 py-1.5 hover:bg-slate-100"
-              onClick={() => keepImport(() => setWeek(addDays(week, 7)))}
-              aria-label="Next week"
-            >
-              ›
-            </button>
-          </div>
-        )}
-
-        {!setup && !demo && mine && (
-          <button
-            className="text-sm text-sky-800 hover:underline"
-            onClick={() => openDemo(false)}
-            title="A made-up bistro with 25 staff, to try call-outs and repairs safely"
-          >
-            Try the demo
-          </button>
-        )}
-
-        {user && (
-          <AccountMenu
-            user={user}
-            mine={mine}
-            inDemo={demo !== null}
-            pages={!setup}
-            onPage={switchTab}
-            onOpenDemo={() => openDemo(false)}
-            onLeaveDemo={leaveDemo}
-            onSignUp={() => setSigningUp(true)}
-            onLogOut={logOut}
-          />
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="grow text-[28px] font-bold leading-tight tracking-tight">
+            {setup ? "Welcome" : PAGE_TITLES[tab]}
+          </h1>
+          {(tab === "schedule" || tab === "templates" || tab === "history") && !setup && (
+            <div className="flex items-center rounded-lg border border-slate-300 bg-white text-sm font-medium">
+              <button
+                className="px-3 py-1.5 hover:bg-slate-100"
+                onClick={() => keepImport(() => setWeek(addDays(week, -7)))}
+                aria-label="Previous week"
+              >
+                ‹
+              </button>
+              <span className="px-2">Week of {formatDate(week)}</span>
+              <button
+                className="px-3 py-1.5 hover:bg-slate-100"
+                onClick={() => keepImport(() => setWeek(addDays(week, 7)))}
+                aria-label="Next week"
+              >
+                ›
+              </button>
+            </div>
+          )}
+        </div>
       </header>
 
       {setup && <SetupScreen onCreated={created} />}
@@ -893,13 +905,13 @@ export function Dashboard() {
           {importing && importing !== week && (
             <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-900">
               <span>
-                You have an unfinished import for the week of {formatDate(importing)}.
+                Unfinished upload for {formatDate(importing)}.
               </span>
               <button
                 className="rounded-md border border-sky-700 px-2 py-0.5 text-xs text-sky-800 hover:bg-sky-100"
                 onClick={() => keepImport(() => setWeek(importing))}
               >
-                Go back to it
+                Resume
               </button>
             </div>
           )}
@@ -982,9 +994,9 @@ export function Dashboard() {
               </button>
               {data.shifts.length > 0 && (
                 <button
-                  className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-700"
+                  className="rounded-md bg-brand-600 px-3 py-1.5 font-medium text-white hover:bg-brand-700"
                   onClick={proposeUpdate}
-                  title="Re-plan the week after staff, hours or shift changes, changing as little as possible"
+                  title="Re-plan with the fewest changes"
                 >
                   {data.schedule ? "Update schedule" : "Create schedule"}
                 </button>
@@ -996,7 +1008,7 @@ export function Dashboard() {
                   <button
                     className="text-slate-600 hover:underline"
                     onClick={() => setSavingTemplate(true)}
-                    title="Reuse this week's shifts and needs on another week"
+                    title="Reuse these shifts on another week"
                   >
                     Save week as template
                   </button>
@@ -1153,7 +1165,7 @@ function CalloutPanel({
   const { assignment, shift } = selection;
 
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm">
+    <div className="mb-4 flex flex-wrap items-center gap-4 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm">
       <p className="grow">
         <strong>{assignment.employee_name}</strong> can&apos;t work{" "}
         <strong>{shiftName(shift)}</strong> ({assignment.role})?
@@ -1167,7 +1179,7 @@ function CalloutPanel({
         Off for the rest of the day
       </label>
       <button
-        className="rounded-md bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700"
+        className="rounded-md bg-brand-600 px-3 py-1.5 font-medium text-white hover:bg-brand-700"
         onClick={() => onConfirm(restOfDay)}
       >
         Call out &amp; find cover
@@ -1207,12 +1219,12 @@ function UpdatePanel({
     <div className="mb-4 rounded-lg border border-sky-300 bg-sky-50 p-4 text-sm">
       <h2 className="mb-1 font-semibold">
         {upload
-          ? `Your schedule from ${upload.file}: ${upload.fromFile.length} ${
-              upload.fromFile.length === 1 ? "seat" : "seats"
-            } filled from your file`
+          ? `${upload.fromFile.length} ${
+              upload.fromFile.length === 1 ? "spot" : "spots"
+            } filled from ${upload.file}`
           : first
             ? `New schedule: ${draft.assignments.length} assignments`
-            : `${changes.length} change${changes.length === 1 ? "" : "s"} to bring the week up to date`}
+            : `${changes.length} change${changes.length === 1 ? "" : "s"}`}
       </h2>
       {upload && upload.unplaced.length > 0 && (
         <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
@@ -1235,11 +1247,11 @@ function UpdatePanel({
       )}
       <p className="mb-3 text-slate-600">
         {upload
-          ? "Shown in the grid below, with the people from your file. Nothing is live until you publish."
+          ? "Nothing is live until you publish."
           : first
-            ? "Shown in the grid below. Nothing is live until you publish."
-            : "Picked to change as little as possible. Shown in the grid below."}
-        {missing > 0 && ` Still ${missing} position(s) short.`}
+            ? "Nothing is live until you publish."
+            : "Fewest changes. Nothing is live until you publish."}
+        {missing > 0 && ` ${spots(missing)} still.`}
       </p>
 
       {!first && (
@@ -1265,8 +1277,8 @@ function UpdatePanel({
       <div className="flex flex-wrap items-center gap-3">
         {upload?.stuck && missing > 0 && (
           <span className="text-slate-600">
-            No one can take {missing === 1 ? "the empty seat" : "the empty seats"} right now. Give
-            staff hours or the role on the Team page, then fill again.
+            No one fits {missing === 1 ? "this spot" : "these spots"} yet. Add hours or roles on the
+            Team page.
           </span>
         )}
         {upload && !upload.stuck && missing > 0 && (
@@ -1274,7 +1286,7 @@ function UpdatePanel({
             className="rounded-md border border-sky-700 bg-white px-3 py-1.5 font-medium text-sky-800 hover:bg-sky-100"
             onClick={onFill}
           >
-            Fill {missing} empty seat{missing === 1 ? "" : "s"}
+            Fill {spots(missing)}
           </button>
         )}
         {missing > 0 && (
@@ -1284,11 +1296,11 @@ function UpdatePanel({
               checked={acceptShortages}
               onChange={(e) => setAcceptShortages(e.target.checked)}
             />
-            Publish with {missing} position(s) short
+            Publish with {spots(missing)}
           </label>
         )}
         <button
-          className="rounded-md bg-emerald-700 px-3 py-1.5 font-medium text-white hover:bg-emerald-800 disabled:opacity-40"
+          className="rounded-lg bg-brand-600 px-3.5 py-2 font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
           disabled={missing > 0 && !acceptShortages}
           onClick={() => onApprove(acceptShortages)}
         >
@@ -1349,7 +1361,7 @@ function OptionsPanel({
           {count === 1 ? "1 way" : `${count} ways`} to cover {calledOut.assignment.employee_name}
           &apos;s {where} ({report.role})
         </strong>
-        <span className="text-slate-500"> · best first; pick one to preview it below</span>
+        <span className="text-slate-500"> · best first</span>
       </p>
 
       <div className="mb-3 grid gap-3 md:grid-cols-3">
@@ -1418,11 +1430,11 @@ function OptionsPanel({
               checked={accepted}
               onChange={(e) => setAccepted(e.target.checked)}
             />
-            Publish with {missing} position(s) short
+            Publish with {spots(missing)}
           </label>
         )}
         <button
-          className="rounded-md bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+          className="rounded-lg bg-brand-600 px-3.5 py-2 font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           disabled={missing > 0 && !accepted}
           onClick={() => onApprove(missing > 0)}
         >
@@ -1478,12 +1490,11 @@ function optionFacts(
   );
   if (others.size > 0) {
     facts.push(
-      `Also moves ${others.size} other ${others.size === 1 ? "person" : "people"} ` +
-        "to fill other gaps or stay within the rules",
+      `Also moves ${others.size} other ${others.size === 1 ? "person" : "people"}`,
     );
   }
   if (option.extra_missing > 0) {
-    facts.push(`Leaves ${option.extra_missing} more position(s) short`);
+    facts.push(`Leaves ${spots(option.extra_missing)} more`);
   }
   if (option.cover && option.cover_week_hours !== null) {
     facts.push(
@@ -1497,8 +1508,8 @@ function optionFacts(
   // Fairness only matters in comparison: the called-out person's lost hours
   // affect every option the same way.
   const fairness = option.fairness_change_hours - best.fairness_change_hours;
-  if (fairness > 0) facts.push(`Hours less even than the best option (+${round(fairness)} h)`);
-  else if (fairness < 0) facts.push(`Hours more even than the best option (${round(-fairness)} h)`);
+  if (fairness > 0) facts.push(`Hours less even (+${round(fairness)} h)`);
+  else if (fairness < 0) facts.push(`Hours more even (${round(-fairness)} h)`);
   return facts;
 }
 
@@ -1552,7 +1563,7 @@ function WeekView({
           <>
             <Badge tone="green">Published · revision {published.revision_number}</Badge>
             {totalMissing(published) > 0 ? (
-              <Badge tone="amber">{totalMissing(published)} position(s) short</Badge>
+              <Badge tone="amber">{spots(totalMissing(published))}</Badge>
             ) : (
               <Badge tone="green">Fully covered</Badge>
             )}
@@ -1606,7 +1617,7 @@ function WeekView({
                       id={shift ? `shift-${shift.id}` : undefined}
                       className={`border-l border-slate-100 p-2 ${
                         shift && shift.id === highlight
-                          ? "bg-amber-50 outline outline-2 -outline-offset-2 outline-amber-400"
+                          ? "bg-blue-50 outline outline-2 -outline-offset-2 outline-blue-500"
                           : ""
                       }`}
                     >
@@ -1693,8 +1704,8 @@ function ShiftCell({
                   <li key={person.employee_id}>
                     {onSelect ? (
                       <button
-                        className={`flex w-full items-center gap-1.5 truncate rounded px-1 text-left hover:bg-amber-100 ${
-                          isSelected ? "bg-amber-200" : riskBackground(personRisk)
+                        className={`flex w-full items-center gap-1.5 truncate rounded px-1 text-left hover:bg-slate-100 ${
+                          isSelected ? "bg-brand-100 text-brand-800" : riskBackground(personRisk)
                         }`}
                         onClick={() => onSelect({ assignment: person, shift })}
                         title={riskTitle(person.employee_name, personRisk)}
@@ -1760,7 +1771,7 @@ function RiskSummary({
   if (!report.week_fixable && report.blocker) {
     return (
       <WhyPanel
-        title="A call-out already recorded this week can't be covered, so nothing else can be checked"
+        title="An earlier call-out can't be covered. Cancel it or add someone's hours."
         explanation={report.blocker}
         shifts={shifts}
         onClose={onClose}
@@ -1773,8 +1784,7 @@ function RiskSummary({
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
         <strong>Call-out risk</strong>
         <span>
-          A call-out already recorded this week can&apos;t be covered, so no repair is possible
-          right now.
+          An earlier call-out can&apos;t be covered. Cancel it or add someone&apos;s hours.
         </span>
         <button className="ml-auto text-red-700 hover:underline" onClick={onClose}>
           Hide
@@ -1796,7 +1806,7 @@ function RiskSummary({
         <span className="inline-block h-2 w-2 rounded-full bg-red-600" />
         {count("no_fix")} can&apos;t be fixed
       </span>
-      <span className="text-slate-500">Hover a name for details; click a red one to see why.</span>
+      <span className="text-slate-500">Click a red name to see why.</span>
       <button className="ml-auto text-slate-600 hover:underline" onClick={onClose}>
         Hide
       </button>
@@ -1862,7 +1872,7 @@ function WhyPanel({
       </div>
       {explanation.together_only && (
         <p className="mt-2 text-slate-600">
-          Each gap has someone free on their own, but not all at once.
+          Each spot can be filled alone, but not all together.
         </p>
       )}
       <div className="mt-3 flex gap-3">
@@ -1969,12 +1979,12 @@ function riskBackground(risk: CalloutRisk | undefined): string {
 function riskTitle(name: string, risk: CalloutRisk | undefined): string {
   if (!risk) return "Record a call-out";
   if (risk.level === "no_fix") {
-    return `If ${name} calls out, nobody can replace them. Click for why.`;
+    return `No cover if ${name} calls out.`;
   }
   if (risk.level === "short") {
-    return `If ${name} calls out: leaves ${risk.extra_missing} position(s) short`;
+    return `If ${name} calls out: ${spots(risk.extra_missing ?? 0)}`;
   }
-  return `If ${name} calls out: covered with ${risk.changes} change(s)`;
+  return `If ${name} calls out: covered with ${risk.changes} change${risk.changes === 1 ? "" : "s"}`;
 }
 
 // Small pieces
@@ -2042,14 +2052,14 @@ function blockerMessage(blockers: Blocker[], shifts: Shift[]): string {
       : "A shift";
     const free =
       b.available === 0
-        ? `nobody with that role is free then`
-        : `only ${b.available} ${b.available === 1 ? "is" : "are"} free then`;
-    return `${where} needs ${b.needed} ${b.role}${b.needed === 1 ? "" : "s"}, but ${free}`;
+        ? "none is free"
+        : `only ${b.available} ${b.available === 1 ? "is" : "are"} free`;
+    return `${where} needs ${b.needed} ${b.role}${b.needed === 1 ? "" : "s"}; ${free}`;
   });
   const more = blockers.length > 3 ? ` (and ${blockers.length - 3} more)` : "";
   return (
-    `No schedule is possible. ${parts.join("; ")}${more}. ` +
-    "Give someone with that role hours that cover the shift (Team page), or lower the shift's minimum."
+    `${parts.join(". ")}${more}. ` +
+    "Add hours on the Team page or lower the minimum."
   );
 }
 

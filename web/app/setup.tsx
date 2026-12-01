@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { api, ApiError, type Restaurant } from "@/lib/api";
+import { input, secondary } from "./ui";
 
 export type Start = "blank" | "upload" | "demo";
 
@@ -56,7 +57,7 @@ export function SetupScreen({
     <div className="mx-auto max-w-xl rounded-lg border border-slate-200 bg-white p-6">
       <h2 className="text-xl font-semibold">Set up your restaurant</h2>
       <p className="mb-5 text-sm text-slate-500">
-        Start with the basics. You&apos;ll add staff and shifts next.
+        Start with the basics.
       </p>
 
       <div className="mb-5 grid gap-2 sm:grid-cols-3">
@@ -98,7 +99,7 @@ export function SetupScreen({
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-slate-600">Timezone</span>
+            <span className="mb-1 block text-slate-600">Time zone</span>
             <select
               className={input}
               value={timezone}
@@ -117,7 +118,7 @@ export function SetupScreen({
               {start === "upload" && (
                 <span className="text-slate-400">
                   {" "}
-                  (optional, we&apos;ll add any new ones from your file)
+                  (optional)
                 </span>
               )}
             </span>
@@ -125,11 +126,11 @@ export function SetupScreen({
               {roles.map((role) => (
                 <span
                   key={role}
-                  className="flex items-center gap-1 rounded-full border border-amber-500 bg-amber-100 py-1 pl-3 pr-2"
+                  className="flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 py-1 pl-3 pr-2 text-brand-700"
                 >
                   {role}
                   <button
-                    className="px-1 text-amber-700 hover:text-red-600"
+                    className="px-1 text-brand-700 hover:text-red-600"
                     aria-label={`Remove ${role}`}
                     onClick={() => setRoles(roles.filter((r) => r !== role))}
                   >
@@ -155,15 +156,13 @@ export function SetupScreen({
 
       {start === "upload" && (
         <p className="mt-4 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-600">
-          Next you&apos;ll upload your schedule and check what was read. Staff on it who
-          aren&apos;t here yet get added for you.
+          Next: upload your schedule. New names become staff.
         </p>
       )}
 
       {start === "demo" && (
         <p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-600">
-          Creates &quot;Demo Bistro&quot; with made-up staff, hours and a week of shifts (week of 23
-          Nov 2026), so you can try call-outs and repairs straight away.
+          A sample bistro with a full week, ready to try.
         </p>
       )}
 
@@ -171,7 +170,7 @@ export function SetupScreen({
 
       <div className="mt-6 flex items-center gap-3">
         <button
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+          className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
           disabled={saving}
           onClick={create}
         >
@@ -242,5 +241,3 @@ export function timezones(): string[] {
   return [...new Set([browserTimezone(), "UTC", ...zones])];
 }
 
-const input = "w-full rounded-md border border-slate-300 bg-white px-2 py-1.5";
-const secondary = "rounded-md border border-slate-300 bg-white px-3 py-1.5 hover:bg-slate-100";

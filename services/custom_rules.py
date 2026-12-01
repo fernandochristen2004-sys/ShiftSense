@@ -83,7 +83,7 @@ def _row(session: Session, restaurant_id: int, rule_id: int) -> db.CustomRule:
     load_restaurant(session, restaurant_id)
     row = session.get(db.CustomRule, rule_id)
     if row is None or row.restaurant_id != restaurant_id:
-        raise LookupError(f"Rule {rule_id} not found.")
+        raise LookupError("That rule no longer exists. Reload the page.")
     return row
 
 

@@ -160,7 +160,7 @@ def repair_options(
     )
     if role is None:
         raise ValueError(
-            f"Employee {employee_id} is not on shift {shift_id} in the published schedule."
+            "They aren't on this shift."
         )
 
     excluded = exclusions_for_callouts(

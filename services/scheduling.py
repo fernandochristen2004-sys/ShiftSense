@@ -183,11 +183,10 @@ def publish_schedule(
     """
     schedule = session.get(db.Schedule, schedule_id)
     if schedule is None:
-        raise LookupError(f"Schedule {schedule_id} not found.")
+        raise LookupError("That schedule no longer exists. Reload the page.")
     if schedule.row_version != expected_row_version:
         raise StaleScheduleError(
-            f"Schedule {schedule_id} changed since you loaded it "
-            f"(version {expected_row_version}, now {schedule.row_version}). Reload and try again."
+            "This schedule just changed. Reload and try again."
         )
     if schedule.status != "draft":
         raise ValueError(f"Only drafts can be published; this one is {schedule.status}.")
@@ -199,8 +198,7 @@ def publish_schedule(
     missing = sum(shortage["missing"] for shortage in schedule.shortages)
     if missing and not accept_shortages:
         raise ShortagesNotAcceptedError(
-            f"This schedule is {missing} position(s) short. "
-            "Confirm to publish it anyway."
+            f"{missing} {'spot is' if missing == 1 else 'spots are'} open. Publish anyway?"
         )
 
     published = current_published(session, schedule.restaurant_id, schedule.period_start)
@@ -209,8 +207,7 @@ def publish_schedule(
         published is None or published.id != schedule.based_on_id
     ):
         raise StaleScheduleError(
-            f"Revision {schedule.revision_number} was built from a revision that is "
-            "no longer published. Repair the current schedule again."
+            "The schedule changed since this was made. Update it again."
         )
 
     if published is not None:
@@ -236,7 +233,7 @@ def record_absence(
     """Record that an employee can't work a shift they're published on."""
     shift = session.get(db.Shift, shift_id)
     if shift is None or shift.restaurant_id != restaurant_id:
-        raise LookupError(f"Shift {shift_id} not found.")
+        raise LookupError("That shift no longer exists. Reload the page.")
     if shift.status != "active":
         raise ValueError("That shift was cancelled, so there is nothing to call out of.")
 
@@ -260,8 +257,7 @@ def record_absence(
     )
     if not scheduled:
         raise ValueError(
-            f"Employee {employee_id} is not on shift {shift_id} in the published "
-            "schedule, so there is nothing to call out of."
+            "They aren't on this shift."
         )
 
     absence = db.Absence(
@@ -290,7 +286,7 @@ def cancel_absence(session: Session, restaurant_id: int, absence_id: int) -> Non
     """
     absence = session.get(db.Absence, absence_id)
     if absence is None or absence.restaurant_id != restaurant_id:
-        raise LookupError(f"Call-out {absence_id} not found.")
+        raise LookupError("That call-out no longer exists. Reload the page.")
     session.delete(absence)
     session.flush()
 
@@ -411,7 +407,7 @@ def fill_draft(
     """
     draft = session.get(db.Schedule, schedule_id)
     if draft is None or draft.restaurant_id != restaurant_id:
-        raise LookupError(f"Schedule {schedule_id} not found.")
+        raise LookupError("That schedule no longer exists. Reload the page.")
     if draft.status != "draft":
         raise ConflictError("Only a draft can be filled. Use Update schedule for a published one.")
 

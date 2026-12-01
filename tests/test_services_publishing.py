@@ -147,7 +147,7 @@ def test_callout_for_someone_not_on_the_shift_is_refused(db, week):
     on_shift = {e for ids in assignments[shift_id].values() for e in ids}
     off_shift = next(e for e in demo.employee_ids.values() if e not in on_shift)
 
-    with pytest.raises(ValueError, match="not on shift"):
+    with pytest.raises(ValueError, match="aren't on this shift"):
         record_absence(db, demo.restaurant_id, off_shift, shift_id)
 
 
@@ -231,7 +231,7 @@ def test_repair_of_an_outdated_revision_cannot_be_published(db, week):
 
     _publish(db, first.schedule)
 
-    with pytest.raises(StaleScheduleError, match="no longer published"):
+    with pytest.raises(StaleScheduleError, match="changed since this was made"):
         _publish(db, second)
 
 

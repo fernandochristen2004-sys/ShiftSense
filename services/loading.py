@@ -40,7 +40,7 @@ class WeekInputs:
 def load_restaurant(session: Session, restaurant_id: int) -> db.Restaurant:
     restaurant = session.get(db.Restaurant, restaurant_id)
     if restaurant is None:
-        raise LookupError(f"Restaurant {restaurant_id} not found.")
+        raise LookupError("That restaurant no longer exists. Reload the page.")
     return restaurant
 
 

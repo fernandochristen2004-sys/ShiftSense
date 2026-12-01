@@ -1,13 +1,16 @@
 // Small shared pieces for the settings-style pages.
 
-export const card = "rounded-lg border border-slate-200 bg-white p-5";
-export const input = "w-full rounded-md border border-slate-300 bg-white px-2 py-1.5";
+export const card = "rounded-xl border border-slate-200 bg-white p-5";
+export const input =
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-100";
+/** The same, sized to its content: for inputs inside a row. */
+export const field = input.replace("w-full ", "");
 export const primary =
-  "rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50";
+  "rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50";
 export const secondary =
-  "rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-50";
+  "rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 export const danger =
-  "rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50";
+  "rounded-lg border border-red-300 bg-white px-3.5 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50";
 
 /** A page's one-line explanation. The page's name is already the big heading at the top. */
 export function PageHeading({ text }: { title?: string; text?: string }) {

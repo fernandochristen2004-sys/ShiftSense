@@ -134,7 +134,7 @@ def test_choosing_the_reader_from_settings(monkeypatch):
                  "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
 
-    with pytest.raises(UnavailableError, match="isn't set up"):
+    with pytest.raises(UnavailableError, match="aren't available"):
         configured_reader()
 
     monkeypatch.setenv("GEMINI_API_KEY", "g")
@@ -269,14 +269,14 @@ def _http_error(code):
 @pytest.mark.parametrize(
     "failure, busy, message",
     [
-        (_http_error(429), True, "overloaded"),
-        (_http_error(503), True, "overloaded"),  # what Google sends when overloaded
-        (_http_error(500), True, "overloaded"),
-        (_http_error(401), False, "key was refused"),
-        (_http_error(404), False, "error 404"),
-        (urllib.error.URLError("no route"), True, "didn't answer in time"),
-        (TimeoutError(), True, "didn't answer in time"),
-        (ConnectionResetError(), True, "didn't answer in time"),
+        (_http_error(429), True, "Too busy"),
+        (_http_error(503), True, "Too busy"),  # what Google sends when overloaded
+        (_http_error(500), True, "Too busy"),
+        (_http_error(401), False, "aren't available"),
+        (_http_error(404), False, "Couldn't read this file"),
+        (urllib.error.URLError("no route"), True, "No answer in time"),
+        (TimeoutError(), True, "No answer in time"),
+        (ConnectionResetError(), True, "No answer in time"),
     ],
 )
 def test_network_failures_become_unavailable(monkeypatch, failure, busy, message):

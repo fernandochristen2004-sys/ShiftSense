@@ -64,7 +64,7 @@ export function RulesPage({
       const next = await api.saveRules(restaurantId, rules!);
       setSaved(next);
       setRules(next);
-      setOk("Rules saved. They apply the next time you build, repair or fill a week.");
+      setOk("Saved. Applies from your next update.");
     } catch (e) {
       setError((e as ApiError).message);
     } finally {
@@ -76,7 +76,7 @@ export function RulesPage({
     <div className="max-w-3xl">
       <PageHeading
         title="Rules"
-        text="ShiftSense never breaks these when it builds a week, covers a call-out, fills an empty seat or places people from an upload."
+        text="ShiftSense always follows these."
       />
 
       <AlwaysOn onTeam={onTeam} onSchedule={onSchedule} />
@@ -85,7 +85,7 @@ export function RulesPage({
       <div className={`${card} divide-y divide-slate-100`}>
         <Rule
           title="Rest between shifts"
-          text="The shortest gap between the end of one shift and the start of the next, for the same person."
+          text="Minimum time off between one person's shifts."
           on={rules.rest_enabled}
           onToggle={(on) => set({ rest_enabled: on, rest_hours: on && !rules.rest_hours ? 10 : rules.rest_hours })}
         >
@@ -101,7 +101,7 @@ export function RulesPage({
 
         <Rule
           title="Split shifts"
-          text="Let someone work two shifts in one day with a break between, like lunch and dinner."
+          text="Two shifts in one day, like lunch and dinner."
           on={rules.split_shifts}
           onToggle={(on) => set({ split_shifts: on })}
         >
@@ -125,14 +125,14 @@ export function RulesPage({
 
         <Rule
           title="Share hours fairly"
-          text="Among equally good weeks, prefer the one where hours are spread most evenly."
+          text="Spread hours as evenly as possible."
           on={rules.fair_hours}
           onToggle={(on) => set({ fair_hours: on })}
         />
 
         <Rule
-          title="Allow empty seats"
-          text="When nobody can work a seat within the rules, leave it empty and say so, instead of finding no schedule at all. You confirm empty seats before publishing."
+          title="Allow open spots"
+          text="If no one fits, leave the spot open and flag it."
           on={rules.allow_empty_seats}
           onToggle={(on) => set({ allow_empty_seats: on })}
         />
@@ -141,8 +141,7 @@ export function RulesPage({
           <div className="min-w-0 grow basis-72">
             <p className="font-medium text-slate-900">Default weekly hours for new people</p>
             <p className="mt-0.5 text-sm text-slate-600">
-              Used when you add someone on the Team page or they come from an uploaded schedule.
-              Change anyone&apos;s own hours on the Team page.
+              For new people. Change anyone&apos;s hours on the Team page.
             </p>
           </div>
           <Hours
@@ -189,7 +188,7 @@ function AlwaysOn({ onTeam, onSchedule }: { onTeam: (hint: string) => void; onSc
       <button
         key="a"
         className={link}
-        onClick={() => onTeam("Pick a person to set when they can work and their days off.")}
+        onClick={() => onTeam("Pick a person to edit their weekly hours and days off.")}
       >
         Set on Team →
       </button>,
@@ -200,7 +199,7 @@ function AlwaysOn({ onTeam, onSchedule }: { onTeam: (hint: string) => void; onSc
         key="h"
         className={link}
         onClick={() =>
-          onTeam("Pick a person to change their weekly hours. The list shows everyone's at a glance.")
+          onTeam("Pick a person to edit their weekly hours.")
         }
       >
         Set on Team →
@@ -222,8 +221,8 @@ function AlwaysOn({ onTeam, onSchedule }: { onTeam: (hint: string) => void; onSc
         aria-expanded={open}
       >
         <span className={`text-slate-500 transition-transform ${open ? "rotate-90" : ""}`}>›</span>
-        <span className="font-medium text-slate-900">How ShiftSense decides who can work</span>
-        <span className="text-sm text-slate-500">· 5 checks that are always on</span>
+        <span className="font-medium text-slate-900">Always on</span>
+        <span className="text-sm text-slate-500">· 5 checks</span>
       </button>
       {open && (
         <ul className="divide-y divide-slate-100 border-t border-slate-100 px-5">
@@ -272,7 +271,7 @@ function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange:
       aria-label={label}
       onClick={() => onChange(!on)}
       className={`relative mt-1 h-6 w-11 flex-none rounded-full transition-colors ${
-        on ? "bg-slate-900" : "bg-slate-300"
+        on ? "bg-brand-600" : "bg-slate-300"
       }`}
     >
       <span

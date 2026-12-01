@@ -160,7 +160,7 @@ def delete_template(session: Session, restaurant_id: int, template_id: int) -> N
 def _template(session: Session, restaurant_id: int, template_id: int) -> db.ShiftTemplate:
     template = session.get(db.ShiftTemplate, template_id)
     if template is None or template.restaurant_id != restaurant_id:
-        raise LookupError(f"Template {template_id} not found.")
+        raise LookupError("That template no longer exists. Reload the page.")
     return template
 
 

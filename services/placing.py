@@ -127,8 +127,7 @@ def place_people(
             None,
             placed,
             unplaced,
-            not_saved="Some shifts can't have empty seats, so the people from your file "
-            "weren't saved. Click Create schedule to staff the week.",
+            not_saved="Some shifts can't run short, so no one was placed. Click Create schedule.",
         )
 
     errors = validate_schedule(

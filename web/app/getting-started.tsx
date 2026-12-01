@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { type Template } from "@/lib/api";
 import { shiftCount } from "@/lib/dates";
+import { primary, secondary } from "./ui";
 
 /** "Get Spice Garden ready": what's left before the first schedule. */
 export function Checklist({
@@ -20,13 +21,13 @@ export function Checklist({
   onAddStaff: () => void;
 }) {
   const steps = [
-    { done: true, text: "Name, timezone and roles" },
+    { done: true, text: "Name, time zone and roles" },
     {
       done: staffCount > 0,
-      text: "Add your staff and when they can work",
+      text: "Add your team and their weekly hours",
       action: { label: "Add staff", onClick: onAddStaff },
     },
-    { done: shiftCount > 0, text: "Add the shifts you run and who they need" },
+    { done: shiftCount > 0, text: "Add your shifts and who they need" },
     { done: published, text: "Create and publish your first schedule" },
   ];
   const doneCount = steps.filter((s) => s.done).length;
@@ -110,8 +111,8 @@ export function EmptyWeek({
         {canCopy || hasTemplates ? "No shifts this week" : "Let's set up this week"}
       </h2>
       <p className="mx-auto mb-5 mt-1 max-w-md text-slate-500">
-        Shifts say what you need, like &quot;Lunch 11:00 AM to 3:00 PM, 2 cooks and 1 server&quot;.
-        ShiftSense then picks who works them.
+        A shift is a time and who you need, like &quot;Lunch, 11–3, 2 cooks&quot;. ShiftSense picks
+        the people.
       </p>
 
       <div
@@ -237,7 +238,3 @@ export function SaveTemplate({
 }
 
 const choice = "flex flex-col items-center gap-2 rounded-lg border border-slate-200 p-3";
-const primary =
-  "rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-700 disabled:opacity-50";
-const secondary =
-  "rounded-md border border-slate-300 bg-white px-3 py-1.5 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50";

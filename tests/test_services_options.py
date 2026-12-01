@@ -122,7 +122,7 @@ def test_the_person_must_be_on_the_shift(db, week):
     on_shift = {r.employee_id for r in report.risks if r.shift_id == risk.shift_id}
     other = next(r for r in report.risks if r.employee_id not in on_shift)
 
-    with pytest.raises(ValueError, match="is not on shift"):
+    with pytest.raises(ValueError, match="aren't on this shift"):
         repair_options(db, demo.restaurant_id, MONDAY, risk.shift_id, other.employee_id)
 
 

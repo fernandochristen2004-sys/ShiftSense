@@ -57,14 +57,14 @@ export function TemplatesPage({
   const remove = (template: Template) =>
     act(async () => {
       await api.deleteTemplate(restaurantId, template.id);
-      return `Deleted "${template.name}". Weeks made from it keep their shifts.`;
+      return `"${template.name}" deleted. Past weeks keep their shifts.`;
     });
 
   return (
     <div className="max-w-3xl">
       <PageHeading
         title="Templates"
-        text="A template is a week of shifts you can start any empty week from. Save one from a finished week on the Schedule page."
+        text="Reuse a week's shifts on any empty week."
       />
 
       {templates === null && !error && <p className="text-sm text-slate-500">Loading…</p>}
@@ -73,7 +73,7 @@ export function TemplatesPage({
         <div className="rounded-lg border border-dashed border-slate-300 p-10 text-center text-sm text-slate-600">
           <p className="font-medium text-slate-800">No templates yet</p>
           <p className="mt-1">
-            Set up a week on the Schedule page, then click <b>Save week as template</b>.
+            Save one from the Schedule page with <b>Save week as template</b>.
           </p>
         </div>
       )}
@@ -152,8 +152,7 @@ export function TemplatesPage({
       <Message error={error} ok={ok} />
       {templates && templates.length > 0 && (
         <p className="mt-4 text-xs text-slate-500">
-          &quot;Use&quot; adds the template&apos;s shifts to the week shown at the top, if that week
-          has no shifts yet. Change the week with the arrows.
+          Use adds these shifts to the week shown, if it&apos;s empty.
         </p>
       )}
     </div>

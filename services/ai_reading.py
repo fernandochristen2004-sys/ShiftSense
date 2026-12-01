@@ -23,6 +23,7 @@ to install or keep up to date.
 
 import base64
 import json
+import logging
 import os
 import urllib.error
 import urllib.request
@@ -30,6 +31,10 @@ from collections.abc import Callable
 from typing import Protocol
 
 from services.errors import UnavailableError
+
+log = logging.getLogger(__name__)
+# What a manager sees when uploads can't work at all; the reason goes to the server log.
+UPLOADS_OFF = "Uploads aren't available right now. Try again later."
 
 # Flash-Lite is Google's fast model for simple extraction, which reading a
 # schedule is; the bigger Flash is the fallback when Flash-Lite is overloaded.
@@ -126,21 +131,15 @@ def post_json(url: str, headers: dict, body: dict) -> dict:
             return json.loads(response.read())
     except urllib.error.HTTPError as exc:
         if exc.code in (429, 500, 502, 503, 504, 529):  # busy, overloaded or a hiccup
-            raise BusyError(
-                "The AI that reads schedules is overloaded right now. Try again in a minute."
-            ) from exc
+            raise BusyError("Too busy right now. Try again in a minute.") from exc
         if exc.code in (401, 403):
-            raise UnavailableError(
-                "The AI key was refused. Check the server's AI key setting."
-            ) from exc
-        raise UnavailableError(
-            f"The schedule reader couldn't read this file (error {exc.code}). Try again later."
-        ) from exc
+            log.error("The AI service refused the key (HTTP %s).", exc.code)
+            raise UnavailableError(UPLOADS_OFF) from exc
+        log.error("The AI service answered HTTP %s.", exc.code)
+        raise UnavailableError("Couldn't read this file. Try again later.") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         # Includes a slow answer (timeout) and a dropped connection.
-        raise BusyError(
-            "The AI that reads schedules didn't answer in time. Try again in a minute."
-        ) from exc
+        raise BusyError("No answer in time. Try again in a minute.") from exc
 
 
 # Gemini
@@ -379,5 +378,6 @@ def configured_reader() -> ScheduleReader:
             readers.append(ClaudeReader(key, model or CLAUDE_MODEL))
 
     if not readers:
-        raise UnavailableError("Schedule import isn't set up on this server yet (no AI key).")
+        log.error("Schedule uploads need an AI key (GEMINI_API_KEY or OPENAI_API_KEY).")
+        raise UnavailableError(UPLOADS_OFF)
     return readers[0] if len(readers) == 1 else ChainReader(readers)

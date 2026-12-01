@@ -96,3 +96,8 @@ export function describeWindow(
 export function shiftCount(n: number): string {
   return `${n} shift${n === 1 ? "" : "s"}`;
 }
+
+/** "1 open spot", "3 open spots": a spot is one person needed in one role on one shift. */
+export function spots(n: number): string {
+  return `${n} open spot${n === 1 ? "" : "s"}`;
+}

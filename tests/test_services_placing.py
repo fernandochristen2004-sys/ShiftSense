@@ -180,7 +180,7 @@ def test_a_restaurant_that_requires_every_seat(db, week):
     placement = _place(db, restaurant, (ids["Lunch Mon"], "cook", ("Priya",)))
 
     assert placement.schedule is None and placement.placed == 1
-    assert "can't have empty seats" in placement.not_saved
+    assert "can't run short" in placement.not_saved
 
 
 def test_new_restaurants_allow_empty_seats(db):

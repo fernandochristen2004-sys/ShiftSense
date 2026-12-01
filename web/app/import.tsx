@@ -15,6 +15,7 @@ import {
   type SavedImport,
 } from "@/lib/api";
 import { LONG_HOURS, SHORT_DAYS, formatDate, shiftCount, showTime } from "@/lib/dates";
+import { primary, secondary } from "./ui";
 
 const SAMPLES = [
   { file: "typed-schedule.png", label: "Typed sheet" },
@@ -62,7 +63,7 @@ export function ImportPanel({
   async function read(file: Blob, fileName: string) {
     setError(null);
     if (file.size > MAX_MB * 1024 * 1024) {
-      setError(`That file is over ${MAX_MB} MB. Try a smaller photo or fewer pages.`);
+      setError(`Over ${MAX_MB} MB. Try a smaller photo or fewer pages.`);
       return;
     }
     setStage({ name: "reading", fileName });
@@ -116,7 +117,7 @@ export function ImportPanel({
         >
           <p className="font-medium">Reading {stage.fileName}…</p>
           <p className="mt-1 text-slate-500">
-            This can take up to 30 seconds. Nothing is saved until you&apos;ve checked it.
+            Up to 30 seconds. Nothing is saved until you check it.
           </p>
         </div>
       )}
@@ -181,9 +182,9 @@ function Upload({
           if (file) onFile(file);
         }}
       >
-        <p className="text-base font-medium">Drop a photo or PDF of your schedule here</p>
+        <p className="text-base font-medium">Drop a photo or PDF of your schedule</p>
         <p className="mb-3 mt-1 text-slate-500">
-          JPG, PNG or PDF, up to {MAX_MB} MB. The AI reads it, then you check every row.
+          JPG, PNG or PDF, up to {MAX_MB} MB
         </p>
         <button className={secondary} onClick={() => input.current?.click()}>
           Choose a file or take a photo
@@ -295,9 +296,7 @@ function Check({
 
       <div className="min-w-0">
         <p className="mb-2 text-slate-600">
-          Check every row against your file and change anything that&apos;s wrong. One row is one
-          role in one shift; rows with the same day, times and label become one shift. Highlighted
-          rows need a look.
+          Check each row against your file. Fix the highlighted ones.
         </p>
         <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
           <table className="w-full min-w-[860px] table-fixed text-left">
@@ -404,8 +403,7 @@ function Check({
                   </li>
                 ))}
                 <li className="text-xs text-slate-500">
-                  New staff start as available any time, up to 40 hours a week, so they&apos;re
-                  placed as in your file. Set days they can&apos;t work on the Team page.
+                  New staff can work any time, up to 40 h a week. Set days off on the Team page.
                 </li>
               </ul>
             )}
@@ -646,7 +644,7 @@ function fromReading(row: ImportReading["rows"][number]): Row {
 function friendlier(problem: string): string {
   const role = problem.match(/^"(.+)" isn't one of your roles\.$/)?.[1];
   return role
-    ? `New role "${role.toLowerCase()}": it'll be added when you save. Choose another role if that's wrong.`
+    ? `New role "${role.toLowerCase()}" will be added.`
     : problem;
 }
 
@@ -680,11 +678,11 @@ function rowProblems(rows: Row[]): Map<number, string[]> {
     if (!Number.isInteger(count) || count < 1 || count > 50) list.push("Need must be 1 to 50.");
     else if (names(row).length > count)
       list.push(
-        `${names(row).length} people for ${count} place${count === 1 ? "" : "s"}: raise Need or remove a name.`,
+        `${names(row).length} names, ${count} spot${count === 1 ? "" : "s"}. Raise Need or remove a name.`,
       );
     const key = `${groupKey(row)}|${row.role}`;
     if (row.role && seen.has(key))
-      list.push("This shift already has this role in another row: combine them.");
+      list.push("This role is in another row of this shift. Merge them.");
     else seen.set(key, row.key);
     problems.set(row.key, list);
   }
@@ -738,8 +736,8 @@ function rowWarnings(rows: Row[]): Map<number, string[]> {
     if (Number.isInteger(count) && count >= 1 && count <= 50 && open > 0)
       list.push(
         open === count
-          ? `No one named: ${seats(open)} you can fill after adding.`
-          : `${open} of ${count} places ${open === 1 ? "has" : "have"} no one named: ${seats(open)} you can fill after adding.`,
+          ? `No one named. Fill ${open === 1 ? "it" : "them"} after saving.`
+          : `${open} of ${count} spots unnamed. Fill ${open === 1 ? "it" : "them"} after saving.`,
       );
     const name = `${row.day}|${row.label.trim().toLowerCase()}`;
     const window = usual.get(name);
@@ -748,14 +746,14 @@ function rowWarnings(rows: Row[]): Map<number, string[]> {
     if (row.start && row.end && others.length > 0 && (row.edited || !onlyEdited(name))) {
       const times = others.map((w) => w.split("|").map(showTime).join(" to ")).join(" or ");
       list.push(
-        `Another ${SHORT_DAYS[Number(row.day)]} ${row.label.trim()} row is ${times}, so they become ` +
-          `separate shifts. Use the same times to keep them together.`,
+        `Times differ from the other ${SHORT_DAYS[Number(row.day)]} ${row.label.trim()} row ` +
+          `(${times}), so it's a separate shift.`,
       );
     } else if (window && window !== mine) {
       const [start, end] = window.split("|");
       list.push(
         `Other ${SHORT_DAYS[Number(row.day)]} ${row.label.trim()} rows are ${showTime(start)} to ` +
-          `${showTime(end)}, so this one becomes a separate shift. Use the same times to keep them together.`,
+          `${showTime(end)}, so this is a separate shift.`,
       );
     }
     warnings.set(row.key, list);
@@ -763,15 +761,11 @@ function rowWarnings(rows: Row[]): Map<number, string[]> {
   return warnings;
 }
 
-function seats(n: number): string {
-  return n === 1 ? "an empty seat" : `${n} empty seats`;
-}
-
 /** A shift over the longest allowed (the server refuses it), or null. */
 function tooLong(row: Row): string | null {
   const hours = lengthInHours(row.start, row.end);
   return hours !== null && hours > LONG_HOURS
-    ? `This shift is ${hours} hours long; the most is ${LONG_HOURS}. Check AM and PM.`
+    ? `${hours} hours (max ${LONG_HOURS}). Check AM and PM.`
     : null;
 }
 
@@ -826,9 +820,5 @@ function newNames(rows: Row[], staff: string[]): { name: string; roles: string[]
   return [...found].map(([name, roles]) => ({ name, roles: [...roles] }));
 }
 
-const primary =
-  "rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-700 disabled:opacity-50";
-const secondary =
-  "rounded-md border border-slate-300 bg-white px-3 py-1.5 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50";
 const chip =
   "rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-xs hover:bg-slate-100";

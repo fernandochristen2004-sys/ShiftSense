@@ -133,7 +133,7 @@ def update_employee(
 def _employee(session: Session, restaurant_id: int, employee_id: int) -> db.Employee:
     employee = session.get(db.Employee, employee_id)
     if employee is None or employee.restaurant_id != restaurant_id:
-        raise LookupError(f"Employee {employee_id} not found.")
+        raise LookupError("That person no longer exists. Reload the page.")
     return employee
 
 
@@ -161,8 +161,7 @@ def _apply(
         target_minutes = None if target_hours is None else round(target_hours * 60)
     if target_minutes is not None and target_minutes > max_minutes:
         raise ValueError(
-            f"Target hours ({target_minutes / 60:g}) can't be more than "
-            f"max hours ({max_minutes // 60})."
+            f"Target can't be more than max ({max_minutes // 60} h)."
         )
 
     number = employee.employee_number

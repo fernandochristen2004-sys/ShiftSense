@@ -113,8 +113,7 @@ export function OwnRules({
         {rules === null && !error && <p className="py-2 text-sm text-slate-500">Loading…</p>}
         {rules?.length === 0 && !editing && (
           <p className="py-3 text-sm text-slate-600">
-            No rules yet. Add one, like &quot;never put two people on the same shift&quot; or
-            &quot;at most 5 days in a row&quot;.
+            No rules yet. Example: &quot;at most 5 days in a row&quot;.
           </p>
         )}
 
@@ -129,8 +128,7 @@ export function OwnRules({
                   <p className="text-sm">{rule.text}</p>
                   {rule.paused_because && (
                     <p className="text-xs text-slate-500">
-                      {rule.paused_because}, so this rule does nothing. Delete it, or keep it in case
-                      they come back.
+                      Paused: {rule.paused_because}.
                     </p>
                   )}
                   {!rule.paused_because && !rule.enabled && (
@@ -233,7 +231,7 @@ function SavedNote({
   if (saved.clashes.length === 0) {
     return (
       <p className="my-2 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">
-        Saved. No scheduled shifts from this week on break this rule.
+        Saved. No upcoming shifts break it.
       </p>
     );
   }
@@ -260,8 +258,7 @@ function SavedNote({
         ))}
       </ul>
       <p className="mt-1.5 text-xs">
-        Nothing has changed yet. Fix them on the Schedule page, or they&apos;ll be fixed next time you
-        create, repair or fill those weeks.
+        These get fixed the next time you update those weeks.
       </p>
     </div>
   );
@@ -408,12 +405,12 @@ function Builder({
       </div>
       {value.kind === "max_shifts" && (
         <p className="mt-1.5 text-xs text-slate-500">
-          Counts the shifts with this label, like the ones named Late on the Schedule page.
+          Counts shifts with this label, like Late.
         </p>
       )}
       {value.kind === "max_consecutive_days" && (
         <p className="mt-1.5 text-xs text-slate-500">
-          Counts the end of last week too, so Fri to Sun plus Mon to Wed is 6 days in a row.
+          Includes last week: Fri–Sun + Mon–Wed = 6 days.
         </p>
       )}
 
@@ -437,7 +434,7 @@ function Switch({ on, label, onChange }: { on: boolean; label: string; onChange:
       aria-label={`${label}: ${on ? "on" : "paused"}`}
       onClick={() => onChange(!on)}
       className={`relative ml-1 h-6 w-11 flex-none rounded-full transition-colors ${
-        on ? "bg-slate-900" : "bg-slate-300"
+        on ? "bg-brand-600" : "bg-slate-300"
       }`}
     >
       <span

@@ -125,7 +125,7 @@ def test_target_hours_above_max_hours_is_invalid(client, base):
         json={"display_name": "Noor", "max_hours": 20, "target_hours": 25, "skills": []},
     )
     assert response.status_code == 422
-    assert "Target hours" in response.json()["detail"]["message"]
+    assert "Target can't be more than max" in response.json()["detail"]["message"]
 
 
 def test_max_hours_must_be_whole_and_sensible(client, base):

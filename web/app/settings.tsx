@@ -42,7 +42,7 @@ export function SettingsPage({
 
   return (
     <div className="max-w-3xl space-y-5">
-      <PageHeading title="Settings" text="Your restaurant's name, timezone and roles." />
+      <PageHeading title="Settings" text="Your restaurant's name, time zone, logo and roles." />
       <Basics
         key={`${settings.name}|${settings.timezone}`}
         restaurantId={restaurantId}
@@ -121,7 +121,7 @@ function Basics({
           />
         </label>
         <label className="text-sm">
-          <span className="mb-1 block text-slate-600">Timezone</span>
+          <span className="mb-1 block text-slate-600">Time zone</span>
           <select
             className={input}
             value={timezone}
@@ -137,7 +137,7 @@ function Basics({
           </select>
           {settings.timezone_locked && (
             <span className="mt-1 block text-xs text-slate-500">
-              Locked because there are shifts: changing it would move their times.
+              Locked: shifts already use this time zone.
             </span>
           )}
         </label>
@@ -182,8 +182,7 @@ function Roles({
     <section className={card}>
       <h3 className="font-medium text-slate-900">Roles</h3>
       <p className="mb-3 mt-0.5 text-sm text-slate-600">
-        The jobs people do, like cook or server. Renaming keeps a role on everyone and every
-        shift that has it.
+        Jobs like cook or server. Renaming updates everyone.
       </p>
       <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
         {roles.map((role) => (
@@ -225,7 +224,7 @@ function Roles({
                 <button
                   className={danger}
                   disabled={role.in_use}
-                  title={role.in_use ? "Used by staff or shifts, so it can't be deleted" : undefined}
+                  title={role.in_use ? "In use. Remove it from people and shifts first." : undefined}
                   onClick={() =>
                     act(async () => {
                       await api.deleteRole(restaurantId, role.id);
@@ -267,7 +266,7 @@ function Roles({
         </button>
       </form>
       <p className="mt-2 text-xs text-slate-500">
-        A role someone has, or a shift needs, can&apos;t be deleted. Take it off them first.
+        A role in use can&apos;t be deleted. Remove it from people and shifts first.
       </p>
       <Message error={error} ok={ok} />
     </section>

@@ -26,8 +26,7 @@ export function AccountPage({
         <section className={card}>
           <h3 className="font-medium text-slate-900">You&apos;re trying ShiftSense as a guest</h3>
           <p className="mt-1 text-sm text-slate-600">
-            Guest work is deleted after a week. Sign up with an email to keep it and set up your
-            own restaurant.
+            Guest work is deleted after 7 days. Sign up to keep it.
           </p>
           <button className={`${primary} mt-3`} onClick={onSignUp}>
             Sign up
@@ -81,7 +80,7 @@ function PasswordForm() {
       setCurrent("");
       setNext("");
       setAgain("");
-      setOk("Password changed. Use the new one next time you log in.");
+      setOk("Password changed.");
     } catch (e) {
       setError((e as ApiError).message);
     } finally {
@@ -163,8 +162,7 @@ function DeleteAccount({ user, onDeleted }: { user: User; onDeleted: () => void 
     <section className={`${card} border-red-200`}>
       <h3 className="font-medium text-red-800">Delete account</h3>
       <p className="mt-1 text-sm text-slate-600">
-        Deletes your login and your restaurant, with all its staff, shifts and schedules. This
-        can&apos;t be undone.
+        Deletes your account, restaurant and all its data. This can&apos;t be undone.
       </p>
       {!open ? (
         <button className={`${danger} mt-3`} onClick={() => setOpen(true)}>

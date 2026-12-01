@@ -103,7 +103,7 @@ def _skill(session: Session, restaurant_id: int, role_id: int) -> db.Skill:
     load_restaurant(session, restaurant_id)
     skill = session.get(db.Skill, role_id)
     if skill is None or skill.restaurant_id != restaurant_id:
-        raise LookupError(f"Role {role_id} not found.")
+        raise LookupError("That role no longer exists. Reload the page.")
     return skill
 
 
@@ -176,8 +176,7 @@ def update_rules(session: Session, restaurant_id: int, rules: Rules) -> Rules:
         raise ValueError("A split day must span longer than its break.")
     if rules.rest_enabled and rules.split_shifts and break_minutes >= rules.rest_hours * 60:
         raise ValueError(
-            "With both rules on, the split-shift break must be shorter than the rest "
-            "between shifts. Otherwise a split would just be two separate shifts."
+            "The split break must be shorter than the rest between shifts."
         )
 
     policy = _policy(session, restaurant_id)
@@ -212,7 +211,7 @@ def rename_template(
     load_restaurant(session, restaurant_id)
     template = session.get(db.ShiftTemplate, template_id)
     if template is None or template.restaurant_id != restaurant_id:
-        raise LookupError(f"Template {template_id} not found.")
+        raise LookupError("That template no longer exists. Reload the page.")
     name = " ".join(name.split())
     if not name:
         raise ValueError("Give the template a name.")

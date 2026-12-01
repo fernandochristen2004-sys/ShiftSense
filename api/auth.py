@@ -75,7 +75,7 @@ def require_restaurant_access(request: Request, access: Access = Depends(get_acc
         return
     restaurant_id = int(raw)
     if not access.allows(restaurant_id):
-        raise error(404, "not_found", f"Restaurant {restaurant_id} not found.")
+        raise error(404, "not_found", "That restaurant no longer exists. Reload the page.")
 
 
 # Too many wrong passwords

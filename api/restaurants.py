@@ -210,7 +210,7 @@ def _schedule(session: Session, restaurant_id: int, schedule_id: int) -> db.Sche
     """A schedule, but only if it belongs to this restaurant."""
     schedule = session.get(db.Schedule, schedule_id)
     if schedule is None or schedule.restaurant_id != restaurant_id:
-        raise LookupError(f"Schedule {schedule_id} not found.")
+        raise LookupError("That schedule no longer exists. Reload the page.")
     return schedule
 
 
