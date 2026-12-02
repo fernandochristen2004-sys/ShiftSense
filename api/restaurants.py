@@ -27,6 +27,7 @@ from api.stored_schemas import (
     GapOut,
     OptionsOut,
     OptionsRequest,
+    PersonHoursOut,
     PersonOut,
     PublishRequest,
     RepairOptionOut,
@@ -38,6 +39,7 @@ from api.stored_schemas import (
     ScheduleSummary,
     StoredAssignmentOut,
     StoredCalloutIn,
+    WeekHoursOut,
 )
 from db import models as db
 from services.loading import load_restaurant
@@ -58,6 +60,7 @@ from services.scheduling import (
     record_absence,
     repair_published,
 )
+from services.week_hours import week_hours
 from services.weeks import week_bounds
 
 router = APIRouter(
@@ -320,6 +323,19 @@ def fill_empty_seats(
         response = _draft_response(session, outcome)
     session.commit()
     return response
+
+
+@router.get("/{restaurant_id}/weeks/{week_start}/hours", response_model=WeekHoursOut)
+def get_week_hours(
+    restaurant_id: int, week_start: date, session: Session = Depends(get_session)
+) -> WeekHoursOut:
+    """Hours each person works this week: published schedule, else the newest draft."""
+    with service_errors():
+        found = week_hours(session, restaurant_id, week_start)
+    return WeekHoursOut(
+        source=found.source,
+        hours=[PersonHoursOut(employee_id=e, hours=h) for e, h in sorted(found.hours.items())],
+    )
 
 
 @router.get("/{restaurant_id}/weeks/{week_start}/schedules", response_model=list[ScheduleSummary])

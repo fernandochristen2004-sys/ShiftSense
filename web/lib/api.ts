@@ -9,7 +9,30 @@ export type User = {
   id: number;
   email: string | null;
   is_guest: boolean;
+  name: string | null; // first and last name, when set
   photo_version: string | null; // changes with the photo; null = none
+};
+
+/** Your own details (My account). Phones include their country code. */
+export type Profile = {
+  email: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  mobile: string | null;
+  home_phone: string | null;
+  birth_date: string | null; // "2004-05-01"
+  pronouns: string | null;
+  employee_number: string | null;
+  language: string;
+  emergency_name: string | null;
+  emergency_phone: string | null;
+  visible_to_team: boolean;
+};
+
+/** Hours each person works in a week: from the published schedule, else the newest draft. */
+export type WeekHours = {
+  source: "published" | "draft" | null;
+  hours: { employee_id: number; hours: number }[];
 };
 
 export type Restaurant = {
@@ -208,6 +231,7 @@ export type Employee = {
   skills: string[];
   employee_number: string | null;
   phone: string | null;
+  weekdays: number[]; // 0 = Monday; days with weekly hours set
   photo_version: string | null; // changes with the photo; null = none
 };
 
@@ -304,6 +328,7 @@ export type Settings = {
   timezone: string;
   timezone_locked: boolean; // shifts exist, so the timezone can't change
   roles: Role[];
+  country: string | null; // "LK"
   logo_version: string | null;
 };
 
@@ -513,7 +538,10 @@ export const api = {
 
   // Settings and rules
   settings: (restaurantId: number) => request<Settings>(`/restaurants/${restaurantId}/settings`),
-  updateRestaurant: (restaurantId: number, body: { name?: string; timezone?: string }) =>
+  updateRestaurant: (
+    restaurantId: number,
+    body: { name?: string; timezone?: string; country?: string | null },
+  ) =>
     send<Restaurant>("PATCH", `/restaurants/${restaurantId}`, body),
   renameRole: (restaurantId: number, roleId: number, name: string) =>
     send<Role>("PATCH", `/restaurants/${restaurantId}/skills/${roleId}`, { name }),
@@ -535,11 +563,16 @@ export const api = {
   saveRules: (restaurantId: number, rules: Rules) =>
     send<Rules>("PUT", `/restaurants/${restaurantId}/rules`, rules),
   /** Every saved version of a week, newest first. */
+  weekHours: (restaurantId: number, week: string) =>
+    request<WeekHours>(`/restaurants/${restaurantId}/weeks/${week}/hours`),
   schedules: (restaurantId: number, week: string) =>
     request<ScheduleSummary[]>(`/restaurants/${restaurantId}/weeks/${week}/schedules`),
 
   // Accounts
   me: () => request<User>("/auth/me"),
+  profile: () => request<Profile>("/auth/me/profile"),
+  updateProfile: (changes: Partial<Omit<Profile, "email">>) =>
+    send<Profile>("PATCH", "/auth/me/profile", changes),
   changePassword: (currentPassword: string, newPassword: string) =>
     post<void>("/auth/password", {
       current_password: currentPassword,

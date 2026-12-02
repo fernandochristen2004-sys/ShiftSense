@@ -1,6 +1,6 @@
 """Tests for the stored-data endpoints: draft → publish → call-out → repair."""
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -576,3 +576,29 @@ def test_options_need_a_recorded_callout(client, demo):
 
     assert response.status_code == 422
     assert "Record the call-out first" in response.json()["detail"]["message"]
+
+
+def test_week_hours_come_from_the_draft_then_the_published_schedule(client, demo):
+    assert client.get(_base(demo) + WEEK + "/hours").json() == {"source": None, "hours": []}
+    draft = _draft(client, demo)
+    shifts = {s["id"]: s for s in client.get(_base(demo) + WEEK + "/shifts").json()}
+
+    def expected(schedule):
+        totals: dict[int, float] = {}
+        for a in schedule["assignments"]:
+            shift = shifts[a["shift_id"]]
+            seconds = (_moment(shift["ends_at"]) - _moment(shift["starts_at"])).total_seconds()
+            totals[a["employee_id"]] = totals.get(a["employee_id"], 0) + seconds / 3600
+        return sorted((e, round(h, 2)) for e, h in totals.items())
+
+    from_draft = client.get(_base(demo) + WEEK + "/hours").json()
+    assert from_draft["source"] == "draft"
+    assert [(h["employee_id"], h["hours"]) for h in from_draft["hours"]] == expected(draft)
+
+    _publish(client, demo, draft)
+    published = client.get(_base(demo) + WEEK + "/hours").json()
+    assert published["source"] == "published" and published["hours"] == from_draft["hours"]
+
+
+def _moment(text: str) -> datetime:
+    return datetime.fromisoformat(text)

@@ -57,12 +57,14 @@ class SettingsOut(ApiModel):
     timezone: str
     timezone_locked: bool = Field(description="Shifts exist, so the timezone can't change")
     roles: list[RoleOut]
+    country: str | None = Field(default=None, description="ISO 3166 code, e.g. LK")
     logo_version: str | None = Field(default=None, description="Changes when the picture does; null = none")
 
 
 class RestaurantUpdate(ApiModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     timezone: str | None = Field(default=None, description="Only while there are no shifts")
+    country: str | None = Field(default=None, max_length=2, description="ISO 3166 code; null clears")
 
 
 class RulesBody(ApiModel):
@@ -89,6 +91,7 @@ def _settings_out(session: Session, restaurant_id: int) -> SettingsOut:
         timezone=found.restaurant.timezone,
         timezone_locked=found.timezone_locked,
         roles=[RoleOut(id=r.id, name=r.name, in_use=r.in_use) for r in found.roles],
+        country=found.restaurant.country,
         logo_version=version(found.restaurant.logo_updated_at),
     )
 
@@ -106,7 +109,10 @@ def change_restaurant(
 ) -> RestaurantOut:
     """Rename the restaurant, or change its timezone before any shifts exist."""
     with service_errors():
-        restaurant = update_restaurant(session, restaurant_id, request.name, request.timezone)
+        extra = {"country": request.country} if "country" in request.model_fields_set else {}
+        restaurant = update_restaurant(
+            session, restaurant_id, request.name, request.timezone, **extra
+        )
         session.commit()
         return RestaurantOut(
             id=restaurant.id, name=restaurant.name, timezone=restaurant.timezone,

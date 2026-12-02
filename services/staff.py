@@ -20,10 +20,11 @@ UNSET = object()  # "not sent", as opposed to None ("clear it")
 
 @dataclass(frozen=True)
 class StaffMember:
-    """An employee row with their role names, sorted."""
+    """An employee row with their role names, sorted, and the weekdays they can work."""
 
     employee: db.Employee
     skills: tuple[str, ...]
+    weekdays: tuple[int, ...] = ()  # 0 = Monday; days with weekly hours set
 
 
 # Roles
@@ -74,13 +75,19 @@ def list_staff(
         query = query.where(db.Employee.status == "active")
     employees = session.scalars(query.order_by(db.Employee.display_name, db.Employee.id)).all()
 
-    skills = _skills_by_employee(session, [e.id for e in employees])
-    return [StaffMember(e, skills.get(e.id, ())) for e in employees]
+    ids = [e.id for e in employees]
+    skills = _skills_by_employee(session, ids)
+    days = _weekdays_by_employee(session, ids)
+    return [StaffMember(e, skills.get(e.id, ()), days.get(e.id, ())) for e in employees]
 
 
 def get_staff_member(session: Session, restaurant_id: int, employee_id: int) -> StaffMember:
     employee = _employee(session, restaurant_id, employee_id)
-    return StaffMember(employee, _skills_by_employee(session, [employee.id]).get(employee.id, ()))
+    return StaffMember(
+        employee,
+        _skills_by_employee(session, [employee.id]).get(employee.id, ()),
+        _weekdays_by_employee(session, [employee.id]).get(employee.id, ()),
+    )
 
 
 def create_employee(
@@ -219,6 +226,20 @@ def _set_skills(session: Session, employee: db.Employee, ids: set[int]) -> None:
                 restaurant_id=employee.restaurant_id, employee_id=employee.id, skill_id=skill_id,
             ))
     session.flush()
+
+
+def _weekdays_by_employee(session: Session, employee_ids: list[int]) -> dict[int, tuple[int, ...]]:
+    if not employee_ids:
+        return {}
+    rows = session.execute(
+        select(db.AvailabilityRule.employee_id, db.AvailabilityRule.weekday)
+        .where(db.AvailabilityRule.employee_id.in_(employee_ids))
+        .distinct()
+    ).all()
+    days: dict[int, set[int]] = {}
+    for employee_id, weekday in rows:
+        days.setdefault(employee_id, set()).add(weekday)
+    return {employee_id: tuple(sorted(found)) for employee_id, found in days.items()}
 
 
 def _skills_by_employee(session: Session, employee_ids: list[int]) -> dict[int, tuple[str, ...]]:

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError, pictureUrl, type Restaurant, type Role, type Settings } from "@/lib/api";
 
 import { Logo, PictureField } from "./pictures";
+import { COUNTRIES } from "./phone";
 import { timezones } from "./setup";
 import { card, danger, input, Message, PageHeading, primary, secondary } from "./ui";
 
@@ -41,10 +42,10 @@ export function SettingsPage({
   }
 
   return (
-    <div className="max-w-3xl space-y-5">
-      <PageHeading title="Settings" text="Your restaurant's name, time zone, logo and roles." />
+    <div className="flex flex-wrap items-start gap-6">
+      <div className="flex min-w-0 flex-[3_1_460px] flex-col gap-6">
       <Basics
-        key={`${settings.name}|${settings.timezone}`}
+        key={`${settings.name}|${settings.timezone}|${settings.country}`}
         restaurantId={restaurantId}
         settings={settings}
         onSaved={(restaurant) => {
@@ -52,9 +53,12 @@ export function SettingsPage({
           setReloads((n) => n + 1);
         }}
       />
-      <section className={card}>
+      <Roles restaurantId={restaurantId} roles={settings.roles} onChanged={() => setReloads((n) => n + 1)} />
+      </div>
+      <section className={`${card} min-w-0 flex-[2_1_320px]`}>
+        <h3 className="mb-4 text-base font-semibold">Restaurant logo</h3>
         <PictureField
-          label="Restaurant logo"
+          label="Shown at the top of every page"
           keepTransparency
           hasPicture={settings.logo_version !== null}
           preview={<Logo src={pictureUrl.logo(restaurantId, settings.logo_version)} size={64} />}
@@ -67,7 +71,6 @@ export function SettingsPage({
           }}
         />
       </section>
-      <Roles restaurantId={restaurantId} roles={settings.roles} onChanged={() => setReloads((n) => n + 1)} />
     </div>
   );
 }
@@ -83,18 +86,23 @@ function Basics({
 }) {
   const [name, setName] = useState(settings.name);
   const [timezone, setTimezone] = useState(settings.timezone);
+  const [country, setCountry] = useState(settings.country ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
-  const changed = name.trim() !== settings.name || timezone !== settings.timezone;
+  const changed =
+    name.trim() !== settings.name ||
+    timezone !== settings.timezone ||
+    country !== (settings.country ?? "");
 
   async function save() {
     setSaving(true);
     setError(null);
     try {
-      const body: { name?: string; timezone?: string } = {};
+      const body: { name?: string; timezone?: string; country?: string | null } = {};
       if (name.trim() !== settings.name) body.name = name;
       if (timezone !== settings.timezone) body.timezone = timezone;
+      if (country !== (settings.country ?? "")) body.country = country || null;
       onSaved(await api.updateRestaurant(restaurantId, body));
       setOk("Saved.");
     } catch (e) {
@@ -106,10 +114,9 @@ function Basics({
 
   return (
     <section className={card}>
-      <h3 className="mb-3 font-medium text-slate-900">Restaurant</h3>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="text-sm">
-          <span className="mb-1 block text-slate-600">Name</span>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <label className="text-sm sm:col-span-2">
+          <span className="mb-1.5 block font-semibold text-slate-700">Restaurant name</span>
           <input
             className={input}
             value={name}
@@ -121,7 +128,25 @@ function Basics({
           />
         </label>
         <label className="text-sm">
-          <span className="mb-1 block text-slate-600">Time zone</span>
+          <span className="mb-1.5 block font-semibold text-slate-700">Country</span>
+          <select
+            className={input}
+            value={country}
+            onChange={(e) => {
+              setCountry(e.target.value);
+              setOk(null);
+            }}
+          >
+            <option value="">Not set</option>
+            {COUNTRIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.flag} {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm">
+          <span className="mb-1.5 block font-semibold text-slate-700">Time zone</span>
           <select
             className={input}
             value={timezone}
@@ -142,9 +167,9 @@ function Basics({
           )}
         </label>
       </div>
-      <div className="mt-4">
+      <div className="mt-5">
         <button className={primary} onClick={save} disabled={!changed || !name.trim() || saving}>
-          {saving ? "Saving…" : "Save"}
+          {saving ? "Saving…" : "Save changes"}
         </button>
       </div>
       <Message error={error} ok={ok} />

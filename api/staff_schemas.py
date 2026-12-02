@@ -53,6 +53,7 @@ class EmployeeOut(ApiModel):
     skills: list[str]
     employee_number: str | None
     phone: str | None
+    weekdays: list[int] = Field(default=[], description="0 = Monday; days with weekly hours set")
     photo_version: str | None = Field(default=None, description="Changes when the picture does; null = none")
 
 

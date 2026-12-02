@@ -829,9 +829,9 @@ export function Dashboard() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="grow text-[28px] font-bold leading-tight tracking-tight">
-            {setup ? "Welcome" : PAGE_TITLES[tab]}
+            {setup ? "Welcome" : tab === "account" ? "Settings" : PAGE_TITLES[tab]}
           </h1>
-          {(tab === "schedule" || tab === "templates" || tab === "history") && !setup && (
+          {(tab === "schedule" || tab === "team" || tab === "templates" || tab === "history") && !setup && (
             <div className="flex items-center rounded-lg border border-slate-300 bg-white text-sm font-medium">
               <button
                 className="px-3 py-1.5 hover:bg-slate-100"
@@ -856,7 +856,7 @@ export function Dashboard() {
       {setup && <SetupScreen onCreated={created} />}
 
       {!setup && tab === "team" && restaurantId !== null && (
-        <StaffPage restaurantId={restaurantId} hint={teamHint} />
+        <StaffPage restaurantId={restaurantId} week={week} hint={teamHint} />
       )}
       {!setup && tab === "rules" && restaurantId !== null && (
         <RulesPage
@@ -883,6 +883,30 @@ export function Dashboard() {
       )}
       {!setup && tab === "history" && restaurantId !== null && (
         <HistoryPage restaurantId={restaurantId} week={week} onOpenWeek={() => switchTab("schedule")} />
+      )}
+      {!setup && (tab === "account" || tab === "settings") && (
+        <div className="mb-6 flex gap-1 border-b border-slate-200" role="tablist">
+          {(
+            [
+              ["account", "My account"],
+              ["settings", "Restaurant"],
+            ] as const
+          ).map(([page, label]) => (
+            <button
+              key={page}
+              role="tab"
+              aria-selected={tab === page}
+              onClick={() => switchTab(page)}
+              className={`-mb-px border-b-2 px-4 pb-3 text-[15px] font-semibold ${
+                tab === page
+                  ? "border-brand-600 text-brand-700"
+                  : "border-transparent text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       )}
       {!setup && tab === "settings" && restaurantId !== null && (
         <SettingsPage key={restaurantId} restaurantId={restaurantId} onChanged={restaurantChanged} />

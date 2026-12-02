@@ -96,12 +96,16 @@ class Restaurant(Base):
     is_demo: Mapped[bool] = mapped_column(
         Boolean, server_default=text("false"), comment="Sample data to try the app with"
     )
+    country: Mapped[str | None] = mapped_column(Text, comment="ISO 3166 code, e.g. LK")
     logo: Mapped[bytes | None] = _picture()
     logo_type: Mapped[str | None] = _picture_type()
     logo_updated_at: Mapped[datetime | None] = _picture_at()
     created_at: Mapped[datetime] = _created_at()
 
-    __table_args__ = _picture_checks("logo")
+    __table_args__ = (
+        *_picture_checks("logo"),
+        CheckConstraint("country is null or country ~ '^[A-Z]{2}$'", name="country_code"),
+    )
 
 
 class Employee(Base):
@@ -622,6 +626,18 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(Text, unique=True, comment="Stored lower-case")
     password_hash: Mapped[str | None] = mapped_column(Text, comment="Argon2; never the password")
     is_guest: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # About the person (My account). All optional.
+    first_name: Mapped[str | None] = mapped_column(Text)
+    last_name: Mapped[str | None] = mapped_column(Text)
+    mobile: Mapped[str | None] = mapped_column(Text, comment='With its country code: "+94 77 123 4567"')
+    home_phone: Mapped[str | None] = mapped_column(Text)
+    birth_date: Mapped[date | None] = mapped_column(Date)
+    pronouns: Mapped[str | None] = mapped_column(Text)
+    employee_number: Mapped[str | None] = mapped_column(Text)
+    language: Mapped[str] = mapped_column(Text, server_default=text("'en'"))
+    emergency_name: Mapped[str | None] = mapped_column(Text)
+    emergency_phone: Mapped[str | None] = mapped_column(Text)
+    visible_to_team: Mapped[bool] = mapped_column(Boolean, server_default=true())
     photo: Mapped[bytes | None] = _picture()
     photo_type: Mapped[str | None] = _picture_type()
     photo_updated_at: Mapped[datetime | None] = _picture_at()

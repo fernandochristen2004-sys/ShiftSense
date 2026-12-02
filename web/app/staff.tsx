@@ -10,27 +10,46 @@ import {
   type EmployeeIn,
   type Skill,
   pictureUrl,
+  type WeekHours,
   type WeeklyRule,
 } from "@/lib/api";
 import { describeWindow, formatDate, hhmm, LONG_HOURS, showTime, WEEKDAYS } from "@/lib/dates";
 
 import { Avatar, PictureField } from "./pictures";
-import { card, input, primary, secondary } from "./ui";
+import { card, field, input, primary, secondary } from "./ui";
 
-/** The Team page: who works here, their roles, hours and availability. */
+type Tab = "details" | "hours" | "off";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "details", label: "Details" },
+  { id: "hours", label: "Weekly hours" },
+  { id: "off", label: "Days off" },
+];
+
+/**
+ * The Team page. At first the list fills the page; picking someone moves the
+ * list to the left and opens them on the right (on a phone, full screen).
+ */
 export function StaffPage({
   restaurantId,
+  week,
   hint = null,
 }: {
   restaurantId: number;
+  week: string; // the week whose hours the list shows
   hint?: string | null; // what to change here, when coming from the Rules page
 }) {
   const [staff, setStaff] = useState<Employee[]>([]);
   const [defaultHours, setDefaultHours] = useState(40); // for new people (Rules page)
   const [skills, setSkills] = useState<Skill[]>([]);
+  const [hours, setHours] = useState<WeekHours | null>(null);
   const [showLeavers, setShowLeavers] = useState(false);
-  // null = nothing open, "new" = the add form, a number = that person.
+  const [query, setQuery] = useState("");
+  const [role, setRole] = useState<string | null>(null);
+  // null = just the list, "new" = the add form, a number = that person.
   const [open, setOpen] = useState<number | "new" | null>(null);
+  const [tab, setTab] = useState<Tab>("details");
+  const [added, setAdded] = useState(false); // just added: say what to do next
   const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,28 +59,68 @@ export function StaffPage({
       api.employees(restaurantId, showLeavers),
       api.skills(restaurantId),
       api.rules(restaurantId),
+      api.weekHours(restaurantId, week),
     ])
-      .then(([people, roles, rules]) => {
+      .then(([people, roles, rules, worked]) => {
         if (cancelled) return;
         setStaff(people);
         setSkills(roles);
         setDefaultHours(rules.default_max_hours);
+        setHours(worked);
       })
       .catch((e: ApiError) => !cancelled && setError(e.message));
     return () => {
       cancelled = true;
     };
-  }, [restaurantId, showLeavers, reloads]);
+  }, [restaurantId, showLeavers, week, reloads]);
 
   const reload = () => setReloads((n) => n + 1);
   const person = typeof open === "number" ? staff.find((e) => e.id === open) : undefined;
+  const worked = new Map(hours?.hours.map((h) => [h.employee_id, h.hours]) ?? []);
+  const shown = staff.filter(
+    (e) =>
+      e.display_name.toLowerCase().includes(query.trim().toLowerCase()) &&
+      (role === null || e.skills.includes(role)),
+  );
+  const noHours = staff.filter((e) => e.status === "active" && e.weekdays.length === 0).length;
+  const split = open !== null;
 
-  return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-      <section>
-        <div className="mb-3 flex items-center gap-3 text-sm">
-          <h2 className="text-lg font-semibold">{staff.length} {staff.length === 1 ? "person" : "people"}</h2>
-          <label className="ml-auto flex items-center gap-2 text-slate-600">
+  function pick(id: number | "new", firstTab: Tab = "details") {
+    setOpen(id);
+    setTab(firstTab);
+    setAdded(false);
+  }
+
+  const list = (
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center gap-2.5 border-b border-slate-200 px-4 py-3">
+        <input
+          className={`${field} min-w-0 grow ${split ? "" : "sm:max-w-xs"}`}
+          placeholder="Search people"
+          aria-label="Search people"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {!split && (
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by role">
+            {[null, ...skills.map((s) => s.name)].map((name) => (
+              <button
+                key={name ?? "all"}
+                onClick={() => setRole(name)}
+                aria-pressed={role === name}
+                className={`rounded-full border px-3 py-1 text-[13px] font-semibold capitalize ${
+                  role === name
+                    ? "border-brand-600 bg-brand-50 text-brand-700"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                {name ?? "All"}
+              </button>
+            ))}
+          </div>
+        )}
+        {!split && (
+          <label className="ml-auto flex items-center gap-2 text-[13px] text-slate-600">
             <input
               type="checkbox"
               checked={showLeavers}
@@ -69,105 +128,320 @@ export function StaffPage({
             />
             Show people who left
           </label>
-          <button className={primary} onClick={() => setOpen("new")}>
-            + Add person
-          </button>
-        </div>
-
-        {hint && (
-          <p className="mb-3 rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900">{hint}</p>
         )}
-        {error && (
-          <p className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>
-        )}
+        <button
+          className={split ? secondary : primary}
+          onClick={() => pick("new")}
+          aria-label="Add person"
+        >
+          {split ? "+" : "+ Add person"}
+        </button>
+      </div>
 
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-100 text-left text-slate-600">
+      {!split && (
+        <p className="px-4 py-2.5 text-[13px] text-slate-600">
+          <b className="text-slate-900">
+            {staff.length} {staff.length === 1 ? "person" : "people"}
+          </b>
+          {noHours > 0 && ` · ${noHours} ${noHours === 1 ? "has" : "have"} no hours set`}
+        </p>
+      )}
+
+      {split ? (
+        <ul className="max-h-[70vh] overflow-y-auto">
+          {shown.map((e) => (
+            <li key={e.id}>
+              <button
+                onClick={() => pick(e.id, tab)}
+                aria-current={open === e.id ? "true" : undefined}
+                className={`flex w-full items-center gap-2.5 border-b border-slate-100 px-3.5 py-2.5 text-left ${
+                  open === e.id ? "bg-brand-50" : "hover:bg-slate-50"
+                } ${e.status === "inactive" ? "opacity-60" : ""}`}
+              >
+                <Avatar
+                  name={e.display_name}
+                  src={pictureUrl.photo(restaurantId, e.id, e.photo_version)}
+                  size={30}
+                />
+                <span className="flex min-w-0 grow flex-col">
+                  <span
+                    className={`truncate text-sm font-semibold ${
+                      open === e.id ? "text-brand-700" : "text-slate-900"
+                    }`}
+                  >
+                    {e.display_name}
+                  </span>
+                  <span className="truncate text-xs text-slate-600">
+                    {e.skills.join(", ") || "No roles"}
+                  </span>
+                </span>
+                <span className="flex flex-none flex-col items-end gap-1">
+                  <Days weekdays={e.weekdays} small />
+                  <WeekHoursText worked={worked.get(e.id) ?? 0} person={e} source={hours?.source} />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-sm">
+            <thead className="bg-slate-50 text-left text-xs text-slate-600">
               <tr>
-                <th className="p-2 font-medium">Name</th>
-                <th className="p-2 font-medium">Roles</th>
-                <th className="p-2 text-right font-medium">Hours</th>
+                <th className="px-4 py-2.5 font-semibold">Name</th>
+                <th className="px-4 py-2.5 font-semibold">Roles</th>
+                <th className="px-4 py-2.5 font-semibold">Available</th>
+                <th className="px-4 py-2.5 font-semibold">
+                  Week of {formatDate(week)}
+                  {hours?.source === "draft" && <span className="font-normal"> (draft)</span>}
+                </th>
               </tr>
             </thead>
             <tbody>
-              {staff.map((e) => (
+              {shown.map((e) => (
                 <tr
                   key={e.id}
                   className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${
-                    open === e.id ? "bg-brand-50" : ""
-                  } ${e.status === "inactive" ? "text-slate-400" : ""}`}
-                  onClick={() => setOpen(e.id)}
+                    e.status === "inactive" ? "text-slate-400" : ""
+                  }`}
+                  onClick={() => pick(e.id)}
                 >
-                  <td className="p-2 font-medium">
-                    <span className="flex items-center gap-2">
+                  <td className="px-4 py-2">
+                    <button
+                      className="flex items-center gap-2.5 text-left font-semibold"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        pick(e.id);
+                      }}
+                    >
                       <Avatar
                         name={e.display_name}
                         src={pictureUrl.photo(restaurantId, e.id, e.photo_version)}
-                        size={28}
+                        size={30}
                       />
                       {e.display_name}
-                      {e.status === "inactive" && <span className="text-xs">(left)</span>}
-                    </span>
+                      {e.status === "inactive" && (
+                        <span className="text-xs font-normal">(left)</span>
+                      )}
+                    </button>
                   </td>
-                  <td className="p-2">
+                  <td className="px-4 py-2 text-slate-600">
                     {e.skills.join(", ") || <em className="text-slate-400">none</em>}
                   </td>
-                  <td className="p-2 text-right tabular-nums" title="Hours (target / max)">
-                    {e.target_hours !== null ? `${e.target_hours} / ` : ""}
-                    {e.max_hours} h
+                  <td className="px-4 py-2">
+                    <Days weekdays={e.weekdays} />
+                  </td>
+                  <td className="min-w-44 px-4 py-2">
+                    <HoursBar worked={worked.get(e.id) ?? 0} person={e} source={hours?.source} />
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      </section>
+      )}
+      {shown.length === 0 && staff.length > 0 && (
+        <p className="px-4 py-6 text-center text-sm text-slate-500">No one matches.</p>
+      )}
+      {staff.length === 0 && (
+        <p className="px-4 py-10 text-center text-sm text-slate-500">
+          No one yet. Add the people who work here.
+        </p>
+      )}
+    </section>
+  );
 
-      <section>
-        {open === "new" && (
-          <PersonForm
-            key="new"
-            restaurantId={restaurantId}
-            skills={skills}
-            defaultHours={defaultHours}
-            onSkillAdded={reload}
-            onSaved={(saved) => {
-              reload();
-              setOpen(saved.id);
-            }}
-            onClose={() => setOpen(null)}
-          />
-        )}
-        {person && (
-          <div className="space-y-4">
-            <PersonForm
-              key={person.id}
-              restaurantId={restaurantId}
-              skills={skills}
-              person={person}
-              onSkillAdded={reload}
-              onPhotoChanged={reload}
-              onSaved={(saved) => {
-                if (saved.status === "inactive") setShowLeavers(true); // keep them on screen
-                reload();
-              }}
-              onClose={() => setOpen(null)}
-            />
-            <AvailabilityEditor
-              key={`a-${person.id}`}
-              restaurantId={restaurantId}
-              person={person}
-            />
-          </div>
-        )}
-        {open === null && (
-          <p className="hidden rounded-lg border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 lg:block">
-            Pick someone to edit.
-          </p>
-        )}
-      </section>
+  return (
+    <div className="space-y-4">
+      {split && (
+        <button
+          className="text-sm font-semibold text-brand-700 hover:underline lg:hidden"
+          onClick={() => setOpen(null)}
+        >
+          ‹ Team
+        </button>
+      )}
+
+      {hint && <p className="rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800">{hint}</p>}
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+
+      {!split ? (
+        list
+      ) : (
+        <div className="flex items-start gap-5">
+          <div className="hidden w-[380px] flex-none lg:block">{list}</div>
+          <section className={`${card} min-w-0 grow`}>
+            {open === "new" ? (
+              <>
+                <div className="mb-4 flex items-center">
+                  <h2 className="text-lg font-semibold">Add a person</h2>
+                  <button className={`${secondary} ml-auto`} onClick={() => setOpen(null)}>
+                    Close
+                  </button>
+                </div>
+                <PersonForm
+                  key="new"
+                  restaurantId={restaurantId}
+                  skills={skills}
+                  defaultHours={defaultHours}
+                  onSkillAdded={reload}
+                  onSaved={(saved) => {
+                    reload();
+                    pick(saved.id, "hours");
+                    setAdded(true);
+                  }}
+                />
+              </>
+            ) : (
+              person && (
+                <>
+                  <div className="mb-4 flex items-center gap-3">
+                    <Avatar
+                      name={person.display_name}
+                      src={pictureUrl.photo(restaurantId, person.id, person.photo_version)}
+                      size={44}
+                    />
+                    <div className="min-w-0 grow">
+                      <h2 className="truncate text-xl font-bold">{person.display_name}</h2>
+                      <p className="truncate text-[13px] text-slate-600">
+                        {round(worked.get(person.id) ?? 0)} / {person.max_hours} h this week
+                        {person.skills.length > 0 && ` · ${person.skills.join(", ")}`}
+                      </p>
+                    </div>
+                    <button className={secondary} onClick={() => setOpen(null)}>
+                      Close
+                    </button>
+                  </div>
+
+                  <div className="mb-5 flex gap-6 border-b border-slate-200" role="tablist">
+                    {TABS.map((t) => (
+                      <button
+                        key={t.id}
+                        role="tab"
+                        aria-selected={tab === t.id}
+                        onClick={() => {
+                          setTab(t.id);
+                          setAdded(false);
+                        }}
+                        className={`-mb-px border-b-2 px-0.5 pb-2.5 text-sm font-semibold ${
+                          tab === t.id
+                            ? "border-brand-600 text-brand-700"
+                            : "border-transparent text-slate-500 hover:text-slate-700"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {tab === "details" && (
+                    <PersonForm
+                      key={person.id}
+                      restaurantId={restaurantId}
+                      skills={skills}
+                      person={person}
+                      onSkillAdded={reload}
+                      onPhotoChanged={reload}
+                      onSaved={(saved) => {
+                        if (saved.status === "inactive") setShowLeavers(true); // keep them on screen
+                        reload();
+                      }}
+                    />
+                  )}
+                  {tab === "hours" && (
+                    <WeeklyHours
+                      key={`h-${person.id}`}
+                      restaurantId={restaurantId}
+                      person={person}
+                      justAdded={added}
+                      onSaved={reload}
+                    />
+                  )}
+                  {tab === "off" && (
+                    <DaysOff key={`o-${person.id}`} restaurantId={restaurantId} person={person} />
+                  )}
+                </>
+              )
+            )}
+          </section>
+        </div>
+      )}
     </div>
+  );
+}
+
+/** M T W T F S S, filled on the days someone has weekly hours. */
+function Days({ weekdays, small = false }: { weekdays: number[]; small?: boolean }) {
+  if (weekdays.length === 0) {
+    return (
+      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-amber-800">
+        Not set yet
+      </span>
+    );
+  }
+  const size = small ? "h-[13px] w-[13px] text-[8px] rounded-[3px]" : "h-4 w-4 text-[9px] rounded";
+  return (
+    <span className="flex gap-0.5" aria-label={`Works ${weekdays.map((d) => WEEKDAYS[d]).join(", ")}`}>
+      {"MTWTFSS".split("").map((letter, day) => (
+        <span
+          key={day}
+          aria-hidden="true"
+          className={`inline-flex items-center justify-center font-bold ${size} ${
+            weekdays.includes(day) ? "bg-brand-200 text-brand-700" : "bg-slate-100 text-slate-400"
+          }`}
+        >
+          {letter}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function round(hours: number): number {
+  return Math.round(hours * 10) / 10;
+}
+
+/** "16 / 25 h", bold amber once they're at their most. */
+function WeekHoursText({
+  worked,
+  person,
+  source,
+}: {
+  worked: number;
+  person: Employee;
+  source: WeekHours["source"] | undefined;
+}) {
+  if (!source) return <span className="text-xs text-slate-400">{person.max_hours} h max</span>;
+  const full = person.max_hours > 0 && worked >= person.max_hours;
+  return (
+    <span className={`text-xs whitespace-nowrap ${full ? "font-bold text-amber-700" : "text-slate-700"}`}>
+      {round(worked)} / {person.max_hours} h
+    </span>
+  );
+}
+
+function HoursBar({
+  worked,
+  person,
+  source,
+}: {
+  worked: number;
+  person: Employee;
+  source: WeekHours["source"] | undefined;
+}) {
+  if (!source) return <WeekHoursText worked={worked} person={person} source={source} />;
+  const full = person.max_hours > 0 && worked >= person.max_hours;
+  const share = person.max_hours > 0 ? Math.min(100, Math.round((100 * worked) / person.max_hours)) : 0;
+  return (
+    <span className="flex items-center gap-2">
+      <span className="h-1.5 grow overflow-hidden rounded-full bg-slate-200">
+        <span
+          className={`block h-1.5 ${full ? "bg-amber-600" : "bg-brand-600"}`}
+          style={{ width: `${share}%` }}
+        />
+      </span>
+      <WeekHoursText worked={worked} person={person} source={source} />
+    </span>
   );
 }
 
@@ -180,7 +454,6 @@ function PersonForm({
   onSkillAdded,
   onPhotoChanged,
   onSaved,
-  onClose,
   defaultHours = 40,
 }: {
   restaurantId: number;
@@ -190,7 +463,6 @@ function PersonForm({
   onSkillAdded: () => void;
   onPhotoChanged?: () => void;
   onSaved: (saved: Employee) => void;
-  onClose: () => void;
 }) {
   const [form, setForm] = useState({
     display_name: person?.display_name ?? "",
@@ -278,14 +550,7 @@ function PersonForm({
   }
 
   return (
-    <div className={card}>
-      <div className="mb-3 flex items-center">
-        <h2 className="text-lg font-semibold">{person ? person.display_name : "Add a person"}</h2>
-        <button className="ml-auto text-sm text-slate-500 hover:underline" onClick={onClose}>
-          Close
-        </button>
-      </div>
-
+    <div>
       {person && (
         <div className="mb-4">
           <PictureField
@@ -421,10 +686,22 @@ function PersonForm({
 
 // Weekly hours and days off
 
-function AvailabilityEditor({ restaurantId, person }: { restaurantId: number; person: Employee }) {
+function WeeklyHours({
+  restaurantId,
+  person,
+  justAdded,
+  onSaved,
+}: {
+  restaurantId: number;
+  person: Employee;
+  justAdded: boolean;
+  onSaved: () => void;
+}) {
   const [availability, setAvailability] = useState<Availability | null>(null);
   const [rules, setRules] = useState<WeeklyRule[]>([]);
-  const [message, setMessage] = useState<{ tone: "red" | "green"; text: string } | null>(null);
+  const [message, setMessage] = useState<{ tone: "red" | "green"; text: string } | null>(
+    justAdded ? { tone: "green", text: "Added. Set their weekly hours next." } : null,
+  );
 
   useEffect(() => {
     api
@@ -452,17 +729,17 @@ function AvailabilityEditor({ restaurantId, person }: { restaurantId: number; pe
       setAvailability(saved);
       setRules(saved.weekly.map(trimRule));
       setMessage({ tone: "green", text: "Saved. Update the schedule to apply." });
+      onSaved();
     } catch (e) {
       setMessage({ tone: "red", text: (e as ApiError).message });
     }
   }
 
-  if (!availability) return null;
+  if (!availability) return <p className="text-sm text-slate-500">Loading…</p>;
 
   return (
-    <div className={card}>
-      <h3 className="mb-1 font-semibold">Weekly hours</h3>
-      <p className="mb-3 text-xs text-slate-500">
+    <div>
+      <p className="mb-3 text-[13px] text-slate-600">
         When {person.display_name} can work, every week. 4 PM to 2 AM runs overnight. Same start
         and end means all day.
       </p>
@@ -475,10 +752,10 @@ function AvailabilityEditor({ restaurantId, person }: { restaurantId: number; pe
 
       <div className="space-y-2 text-sm">
         {rules.map((rule, index) => (
-          <div key={index}>
-            <div className="flex items-center gap-2">
+          <div key={index} className="rounded-lg border border-slate-100 p-2 sm:border-0 sm:p-0">
+            <div className="flex flex-wrap items-center gap-2">
               <select
-                className={`${input} w-36`}
+                className={`${field} order-1 w-[calc(100%-2.5rem)] sm:order-none sm:w-40`}
                 value={rule.weekday}
                 onChange={(e) => changeRule(index, { weekday: Number(e.target.value) })}
               >
@@ -489,20 +766,20 @@ function AvailabilityEditor({ restaurantId, person }: { restaurantId: number; pe
                 ))}
               </select>
               <input
-                className={`${input} w-28`}
+                className={`${field} order-3 min-w-0 flex-1 sm:order-none sm:w-32 sm:flex-none`}
                 type="time"
                 value={rule.start_time}
                 onChange={(e) => changeRule(index, { start_time: e.target.value })}
               />
-              <span>to</span>
+              <span className="order-3 sm:order-none">to</span>
               <input
-                className={`${input} w-28`}
+                className={`${field} order-3 min-w-0 flex-1 sm:order-none sm:w-32 sm:flex-none`}
                 type="time"
                 value={rule.end_time}
                 onChange={(e) => changeRule(index, { end_time: e.target.value })}
               />
               <button
-                className="px-2 text-slate-400 hover:text-red-600"
+                className="order-2 px-2 text-lg text-slate-400 hover:text-red-600 sm:order-none"
                 aria-label="Remove these hours"
                 onClick={() => setRules(rules.filter((_, i) => i !== index))}
               >
@@ -529,34 +806,26 @@ function AvailabilityEditor({ restaurantId, person }: { restaurantId: number; pe
       </div>
 
       {message && <Message {...message} />}
-
-      <DaysOff
-        restaurantId={restaurantId}
-        person={person}
-        availability={availability}
-        onChange={setAvailability}
-      />
     </div>
   );
 }
 
-function DaysOff({
-  restaurantId,
-  person,
-  availability,
-  onChange,
-}: {
-  restaurantId: number;
-  person: Employee;
-  availability: Availability;
-  onChange: (a: Availability) => void;
-}) {
+function DaysOff({ restaurantId, person }: { restaurantId: number; person: Employee }) {
+  const [availability, setAvailability] = useState<Availability | null>(null);
   const [date, setDate] = useState("");
   const [allDay, setAllDay] = useState(true);
   const [from, setFrom] = useState("10:00");
   const [to, setTo] = useState("16:00");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .availability(restaurantId, person.id)
+      .then(setAvailability)
+      .catch((e: ApiError) => setError(e.message));
+  }, [restaurantId, person.id]);
+  const onChange = setAvailability;
 
   async function add() {
     setError(null);
@@ -583,6 +852,7 @@ function DaysOff({
     setError(null);
     try {
       await api.removeException(restaurantId, person.id, day);
+      if (!availability) return;
       onChange({
         ...availability,
         exceptions: availability.exceptions.filter((x) => x.date !== day),
@@ -592,10 +862,13 @@ function DaysOff({
     }
   }
 
+  if (!availability) {
+    return error ? <Message tone="red" text={error} /> : <p className="text-sm text-slate-500">Loading…</p>;
+  }
+
   return (
-    <div className="mt-6 border-t border-slate-200 pt-4">
-      <h3 className="mb-1 font-semibold">Days off</h3>
-      <p className="mb-3 text-xs text-slate-500">Replaces their weekly hours on that date.</p>
+    <div>
+      <p className="mb-3 text-[13px] text-slate-600">Replaces their weekly hours on that date.</p>
 
       {availability.exceptions.length > 0 && (
         <ul className="mb-3 space-y-1 text-sm">

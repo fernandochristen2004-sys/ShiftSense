@@ -4,6 +4,7 @@ restaurant-wide scheduling rules the engine follows.
 Like the other services, these never commit.
 """
 
+import re
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -47,8 +48,15 @@ def restaurant_settings(session: Session, restaurant_id: int) -> RestaurantSetti
     )
 
 
+UNSET = object()  # "not sent", as opposed to None ("clear it")
+
+
 def update_restaurant(
-    session: Session, restaurant_id: int, name: str | None = None, timezone: str | None = None
+    session: Session,
+    restaurant_id: int,
+    name: str | None = None,
+    timezone: str | None = None,
+    country: object = UNSET,
 ) -> db.Restaurant:
     """Rename the restaurant, or change its timezone while it has no shifts yet.
 
@@ -73,6 +81,12 @@ def update_restaurant(
                 "The timezone can't change once there are shifts: their times would move."
             )
         restaurant.timezone = timezone
+    if country is not UNSET:
+        if country is not None and not (
+            isinstance(country, str) and re.fullmatch(r"[A-Z]{2}", country)
+        ):
+            raise ValueError("Pick a country from the list.")
+        restaurant.country = country
     session.flush()
     return restaurant
 

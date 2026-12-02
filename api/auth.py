@@ -13,6 +13,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
+from datetime import date
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import Field
@@ -36,6 +37,7 @@ from services.accounts import (
 )
 from services.cleanup import clean_up_guests
 from services.pictures import version
+from services.profiles import Profile, full_name, profile, update_profile
 
 COOKIE = "shiftsense_session"
 SECURE_COOKIES = os.environ.get("SHIFTSENSE_SECURE_COOKIES", "false").lower() == "true"
@@ -126,6 +128,7 @@ class UserOut(ApiModel):
     id: int
     email: str | None
     is_guest: bool
+    name: str | None = Field(default=None, description="First and last name, when set")
     photo_version: str | None = Field(default=None, description="Changes when the picture does; null = none")
 
 
@@ -134,7 +137,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 def _user_out(user: db.User) -> UserOut:
     return UserOut(
-        id=user.id, email=user.email, is_guest=user.is_guest,
+        id=user.id, email=user.email, is_guest=user.is_guest, name=full_name(user),
         photo_version=version(user.photo_updated_at),
     )
 
@@ -233,6 +236,65 @@ def _logged_in(user: db.User | None) -> db.User:
     if user is None:
         raise error(401, "unauthorized", "Log in to continue.")
     return user
+
+
+class ProfileOut(ApiModel):
+    email: str | None
+    first_name: str | None
+    last_name: str | None
+    mobile: str | None = Field(description='With its country code, e.g. "+94 77 123 4567"')
+    home_phone: str | None
+    birth_date: date | None
+    pronouns: str | None
+    employee_number: str | None
+    language: str
+    emergency_name: str | None
+    emergency_phone: str | None
+    visible_to_team: bool
+
+
+class ProfileUpdate(ApiModel):
+    """Send only what changes. null clears a field."""
+
+    first_name: str | None = Field(default=None, max_length=200)
+    last_name: str | None = Field(default=None, max_length=200)
+    mobile: str | None = Field(default=None, max_length=200)
+    home_phone: str | None = Field(default=None, max_length=200)
+    birth_date: date | None = None
+    pronouns: str | None = Field(default=None, max_length=200)
+    employee_number: str | None = Field(default=None, max_length=200)
+    language: str | None = Field(default=None, max_length=10)
+    emergency_name: str | None = Field(default=None, max_length=200)
+    emergency_phone: str | None = Field(default=None, max_length=200)
+    visible_to_team: bool | None = None
+
+
+def _profile_out(found: Profile) -> ProfileOut:
+    return ProfileOut(**vars(found))
+
+
+@router.get("/me/profile", response_model=ProfileOut)
+def get_profile(user: db.User | None = Depends(get_current_user)) -> ProfileOut:
+    """Your own details, for My account."""
+    return _profile_out(profile(_logged_in(user)))
+
+
+@router.patch("/me/profile", response_model=ProfileOut)
+def change_profile(
+    request: ProfileUpdate,
+    session: Session = Depends(get_session),
+    user: db.User | None = Depends(get_current_user),
+) -> ProfileOut:
+    """Change some of your details."""
+    me = _logged_in(user)
+    changes = request.model_dump(exclude_unset=True)
+    for required in ("language", "visible_to_team"):
+        if changes.get(required, "") is None:
+            raise error(422, "invalid", "That setting can't be left empty.")
+    with service_errors():
+        found = update_profile(session, me, changes)
+        session.commit()
+    return _profile_out(found)
 
 
 @router.post("/password", status_code=status.HTTP_204_NO_CONTENT)

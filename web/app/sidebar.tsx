@@ -321,7 +321,7 @@ export function AccountMenu({
     closing.current = setTimeout(() => setOpen(false), 200);
   }
 
-  const letter = user.is_guest ? "G" : (user.email ?? "?").slice(0, 1).toUpperCase();
+  const letter = user.is_guest ? "G" : (user.name ?? user.email ?? "?").slice(0, 1).toUpperCase();
   const entry = "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-slate-100";
 
   function choose(action: () => void) {
@@ -346,7 +346,7 @@ export function AccountMenu({
           className="absolute right-0 top-11 z-30 w-64 rounded-xl border border-slate-200 bg-white p-1.5 text-sm shadow-lg"
         >
           <div className="mb-1 border-b border-slate-200 px-2.5 pb-2 pt-1.5">
-            <p className="font-medium text-slate-900">{user.is_guest ? "Guest" : "Signed in as"}</p>
+            <p className="font-medium text-slate-900">{user.is_guest ? "Guest" : (user.name ?? "Signed in as")}</p>
             <p className="truncate text-xs text-slate-500">
               {user.is_guest ? "Sign up to keep your work" : user.email}
             </p>

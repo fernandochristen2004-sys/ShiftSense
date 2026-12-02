@@ -63,6 +63,16 @@ class StoredAssignmentOut(ApiModel):
     employee_name: str
 
 
+class PersonHoursOut(ApiModel):
+    employee_id: int
+    hours: float
+
+
+class WeekHoursOut(ApiModel):
+    source: str | None = Field(description="published, draft, or null when the week has no schedule")
+    hours: list[PersonHoursOut] = Field(description="People with no hours are left out")
+
+
 class ScheduleSummary(ApiModel):
     id: int
     revision_number: int

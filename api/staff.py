@@ -63,6 +63,7 @@ def _employee_out(member: StaffMember) -> EmployeeOut:
         skills=list(member.skills),
         employee_number=e.employee_number,
         phone=e.phone,
+        weekdays=list(member.weekdays),
         photo_version=version(e.photo_updated_at),
     )
 
