@@ -35,7 +35,7 @@ export function Checklist({
   if (next === -1) return null;
 
   return (
-    <div className="mb-4 rounded-lg border border-sky-300 bg-sky-50 p-4 text-sm">
+    <div className="mb-4 rounded-xl border border-slate-200 bg-white p-5 text-sm">
       <h2 className="mb-2 font-semibold text-sky-900">
         Get {name} ready · {doneCount} of {steps.length} done
       </h2>
@@ -64,7 +64,7 @@ export function Checklist({
             </span>
             {i === next && step.action && (
               <button
-                className="rounded-md border border-sky-700 px-2 py-0.5 text-xs text-sky-800 hover:bg-sky-100"
+                className="rounded-md border border-brand-600 px-2 py-0.5 text-xs font-semibold text-brand-700 hover:bg-brand-50"
                 onClick={step.action.onClick}
               >
                 {step.action.label}

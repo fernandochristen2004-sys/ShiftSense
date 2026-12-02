@@ -37,6 +37,7 @@ import { RulesPage } from "./rules";
 import { SettingsPage } from "./settings";
 import { ShiftEditor } from "./shift-editor";
 import { Logo } from "./pictures";
+import { primary, secondary } from "./ui";
 import { AccountMenu, MenuButton, PAGE_TITLES, type Page, ShiftSenseMark, Sidebar } from "./sidebar";
 import { StaffPage } from "./staff";
 import { TemplatesPage } from "./templates";
@@ -1189,8 +1190,8 @@ function CalloutPanel({
   const { assignment, shift } = selection;
 
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-4 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm">
-      <p className="grow">
+    <div className="mb-4 flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white px-5 py-4 text-sm">
+      <p className="grow text-[15px]">
         <strong>{assignment.employee_name}</strong> can&apos;t work{" "}
         <strong>{shiftName(shift)}</strong> ({assignment.role})?
       </p>
@@ -1202,10 +1203,7 @@ function CalloutPanel({
         />
         Off for the rest of the day
       </label>
-      <button
-        className="rounded-md bg-brand-600 px-3 py-1.5 font-medium text-white hover:bg-brand-700"
-        onClick={() => onConfirm(restOfDay)}
-      >
+      <button className={primary} onClick={() => onConfirm(restOfDay)}>
         Call out &amp; find cover
       </button>
       <button className="px-2 py-1.5 text-slate-600 hover:underline" onClick={onCancel}>
@@ -1240,8 +1238,8 @@ function UpdatePanel({
   const outcomes = upload ? seatOutcomes(upload, draft.assignments) : [];
 
   return (
-    <div className="mb-4 rounded-lg border border-sky-300 bg-sky-50 p-4 text-sm">
-      <h2 className="mb-1 font-semibold">
+    <div className="mb-4 rounded-xl border border-slate-200 bg-white px-5 py-4 text-sm">
+      <h2 className="mb-1 text-base font-bold">
         {upload
           ? `${upload.fromFile.length} ${
               upload.fromFile.length === 1 ? "spot" : "spots"
@@ -1307,7 +1305,7 @@ function UpdatePanel({
         )}
         {upload && !upload.stuck && missing > 0 && (
           <button
-            className="rounded-md border border-sky-700 bg-white px-3 py-1.5 font-medium text-sky-800 hover:bg-sky-100"
+            className={secondary}
             onClick={onFill}
           >
             Fill {spots(missing)}
@@ -1379,16 +1377,15 @@ function OptionsPanel({
   const count = report.options.length;
 
   return (
-    <div className="mb-4 rounded-lg border border-sky-300 bg-sky-50 px-4 py-3 text-sm">
-      <p className="mb-3">
-        <strong>
-          {count === 1 ? "1 way" : `${count} ways`} to cover {calledOut.assignment.employee_name}
-          &apos;s {where} ({report.role})
-        </strong>
-        <span className="text-slate-500"> · best first</span>
+    <div className="mb-4 rounded-xl border border-slate-200 bg-white px-5 py-4 text-sm">
+      <p className="text-base font-bold">
+        {calledOut.assignment.employee_name} can&apos;t make {where} ({report.role})
+      </p>
+      <p className="mb-4 text-slate-600">
+        {count === 1 ? "1 way" : `${count} ways`} to cover it, best first
       </p>
 
-      <div className="mb-3 grid gap-3 md:grid-cols-3">
+      <div className="mb-4 grid gap-3 md:grid-cols-3">
         {report.options.map((choice, index) => (
           <button
             key={choice.cover?.employee_id ?? "empty"}
@@ -1396,14 +1393,15 @@ function OptionsPanel({
               onSelect(index);
               setAccepted(false);
             }}
-            className={`rounded-lg border bg-white px-4 py-3 text-left ${
+            aria-pressed={index === selected}
+            className={`rounded-xl bg-white px-4 py-3 text-left ${
               index === selected
-                ? "border-sky-500 ring-2 ring-sky-200"
-                : "border-slate-200 hover:border-slate-400"
+                ? "border-2 border-brand-600 bg-brand-50/40"
+                : "border border-slate-200 hover:border-slate-400"
             }`}
           >
-            <p className="mb-1 flex items-center gap-2 font-medium">
-              {choice.cover ? `${choice.cover.name} covers it` : "Leave the spot empty"}
+            <p className="mb-1.5 flex flex-wrap items-center gap-2 font-semibold">
+              {choice.cover ? `${choice.cover.name} covers it` : "Leave the spot open"}
               {index === 0 && <Badge tone="green">Best</Badge>}
               {index > 0 && sameRank(choice, report.options[0]) && (
                 <Badge tone="green">Equally good</Badge>
@@ -1420,8 +1418,8 @@ function OptionsPanel({
         ))}
       </div>
 
-      <p className="mb-1 text-xs text-slate-500">What changes with this option</p>
-      <ul className="mb-3 space-y-0.5">
+      <p className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">What changes</p>
+      <ul className="mb-4 flex flex-wrap gap-1.5">
         {option.change_list.map((change) => {
           const shift = shifts.find((s) => s.id === change.shift_id);
           const name = names.get(change.employee_id) ?? `#${change.employee_id}`;
@@ -1429,16 +1427,16 @@ function OptionsPanel({
           return (
             <li key={`${change.shift_id}-${change.employee_id}`}>
               {change.after_role === null ? (
-                <span className="text-red-700">
-                  − {name} off {at} ({change.before_role})
+                <span className="inline-block rounded-md bg-red-50 px-2 py-1 text-red-700">
+                  <s>{name}</s> off {at} ({change.before_role})
                 </span>
               ) : change.before_role === null ? (
-                <span className="text-emerald-700">
+                <span className="inline-block rounded-md bg-emerald-50 px-2 py-1 font-semibold text-emerald-700">
                   + {name} on {at} ({change.after_role})
                 </span>
               ) : (
-                <span className="text-sky-800">
-                  ~ {name} on {at}: {change.before_role} → {change.after_role}
+                <span className="inline-block rounded-md bg-brand-50 px-2 py-1 text-brand-700">
+                  {name} on {at}: {change.before_role} → {change.after_role}
                 </span>
               )}
             </li>
@@ -1566,9 +1564,17 @@ function WeekView({
   onEditShift?: (shift: Shift) => void;
   highlight?: number | null; // a shift to point at (from the Rules page's "Show")
 }) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
+  // The phone's one-day view: the day picked, until a new shift is pointed at.
+  const [choice, setChoice] = useState<{ day: string; highlight: number | null } | null>(null);
+  const setDay = (day: string) => setChoice({ day, highlight });
+
   useEffect(() => {
     if (highlight === null) return;
-    document.getElementById(`shift-${highlight}`)?.scrollIntoView({ block: "center" });
+    for (const id of [`shift-${highlight}`, `m-shift-${highlight}`]) {
+      const element = document.getElementById(id);
+      if (element?.offsetParent) element.scrollIntoView({ block: "center" }); // the visible one
+    }
   }, [highlight, shifts]);
 
   if (shifts.length === 0) {
@@ -1577,109 +1583,242 @@ function WeekView({
 
   const shown = proposal?.draft ?? published;
   const names = published ? nameLookup(published, ...(proposal ? [proposal.draft] : [])) : null;
-  const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const slots = uniqueSlots(shifts);
+  const cell = { schedule: shown, proposal, names, selection, risks, onSelect, onEdit: onEditShift };
+  const openOn = (d: string) =>
+    shifts.some(
+      (shift) =>
+        shift.local_date === d && shown?.shortages.some((short) => short.shift_id === shift.id),
+    );
+  const today = days.includes(thisDay()) ? thisDay() : days.find((d) => shifts.some((s) => s.local_date === d));
+  const litDay = shifts.find((s) => s.id === highlight)?.local_date;
+  const picked =
+    choice && choice.highlight === highlight && days.includes(choice.day)
+      ? choice.day
+      : (litDay ?? today ?? days[0]);
 
   return (
     <section>
-      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+      <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
         {published ? (
           <>
-            <Badge tone="green">Published · revision {published.revision_number}</Badge>
+            <Badge tone="green">Published · version {published.revision_number}</Badge>
             {totalMissing(published) > 0 ? (
               <Badge tone="amber">{spots(totalMissing(published))}</Badge>
             ) : (
-              <Badge tone="green">Fully covered</Badge>
+              <Badge tone="green">Every spot filled</Badge>
             )}
-            <span className="text-slate-500">
+            <span className="text-slate-600">
               {proposal ? "Showing the proposed changes" : "Click a name to record a call-out"}
             </span>
             {onCheckRisk && (
-              <button
-                className="ml-auto rounded-md border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100"
-                onClick={onCheckRisk}
-              >
+              <button className={`${secondary} ml-auto`} onClick={onCheckRisk}>
                 Check call-out risk
               </button>
             )}
           </>
         ) : (
           <>
-            <Badge tone="slate">Nothing published for this week yet</Badge>
-            {proposal && <span className="text-slate-500">Showing the proposed schedule</span>}
+            <Badge tone="slate">Nothing published yet</Badge>
+            {proposal && <span className="text-slate-600">Showing the proposed schedule</span>}
           </>
         )}
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table className="w-full min-w-[900px] table-fixed border-collapse text-sm">
+      {/* Phone: one day at a time. */}
+      <div className="md:hidden">
+        <div className="-mx-4 mb-4 flex gap-1.5 overflow-x-auto px-4 pb-1" role="tablist" aria-label="Day">
+          {days.map((d) => (
+            <button
+              key={d}
+              role="tab"
+              aria-selected={d === picked}
+              onClick={() => setDay(d)}
+              className={`flex w-12 flex-none flex-col items-center gap-0.5 rounded-xl py-2 text-xs ${
+                d === picked
+                  ? "bg-brand-600 text-white"
+                  : "border border-slate-200 bg-white text-slate-700"
+              }`}
+            >
+              <span>{formatDay(d).split(" ")[0]}</span>
+              <span className="text-base font-bold">{formatDay(d).split(" ")[1]}</span>
+              <span
+                aria-label={openOn(d) ? "Has open spots" : undefined}
+                className={`h-1.5 w-1.5 rounded-full ${openOn(d) ? "bg-amber-600" : "bg-transparent"}`}
+              />
+            </button>
+          ))}
+        </div>
+        <div className="space-y-3">
+          {shifts
+            .filter((s) => s.local_date === picked)
+            .sort((x, y) => x.local_start.localeCompare(y.local_start))
+            .map((shift) => (
+              <article
+                key={shift.id}
+                id={`m-shift-${shift.id}`}
+                className={`rounded-xl border bg-white p-4 ${
+                  shift.id === highlight ? "border-2 border-blue-500 bg-blue-50" : "border-slate-200"
+                }`}
+              >
+                <div className="mb-3 flex items-baseline gap-2">
+                  <span className="text-base font-bold">{shift.label ?? slotName(shift.local_start.slice(0, 5))}</span>
+                  <span className="text-[13px] text-slate-600">
+                    {showTime(shift.local_start)}–{showTime(shift.local_end)}
+                  </span>
+                </div>
+                <div className="space-y-3">
+                  {roleBands(shift, shown, proposal).map((band) => (
+                    <RoleBand key={band.role} shift={shift} band={band} {...cell} />
+                  ))}
+                </div>
+                {onEditShift && (
+                  <button
+                    className="mt-3 text-xs text-slate-500 hover:text-brand-700 hover:underline"
+                    onClick={() => onEditShift(shift)}
+                  >
+                    Edit shift
+                  </button>
+                )}
+              </article>
+            ))}
+          {!shifts.some((s) => s.local_date === picked) && <EmptyState text="No shifts this day." />}
+        </div>
+      </div>
+
+      {/* Desktop: the week. Each role is its own band, lined up across the days. */}
+      <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white md:block">
+        <table className="w-full min-w-[980px] table-fixed border-collapse text-sm">
           <thead>
-            <tr className="bg-slate-100 text-left">
-              <th className="w-28 p-2 font-medium text-slate-600">Shift</th>
-              {days.map((day) => (
-                <th key={day} className="p-2 font-medium text-slate-600">
-                  {formatDay(day)}
+            <tr className="bg-slate-50 text-left">
+              <th className="w-32 px-3 py-2.5 text-xs font-semibold text-slate-600">Shift</th>
+              {days.map((d) => (
+                <th key={d} className="px-3 py-2.5 text-xs font-semibold text-slate-700">
+                  {formatDay(d)}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody>
-            {slots.map((slot) => (
-              <tr key={slot.key} className="border-t border-slate-200 align-top">
-                <td className="p-2">
-                  <div className="font-medium">{slot.name}</div>
-                  <div className="text-xs text-slate-500">
-                    <span className="whitespace-nowrap">{showTime(slot.start)}</span>–
-                    <span className="whitespace-nowrap">{showTime(slot.end)}</span>
-                  </div>
-                </td>
-                {days.map((day) => {
-                  const shift = shifts.find((s) => s.local_date === day && slotKey(s) === slot.key);
-                  return (
-                    <td
-                      key={day}
-                      id={shift ? `shift-${shift.id}` : undefined}
-                      className={`border-l border-slate-100 p-2 ${
-                        shift && shift.id === highlight
-                          ? "bg-blue-50 outline outline-2 -outline-offset-2 outline-blue-500"
-                          : ""
-                      }`}
-                    >
-                      {shift && (
-                        <ShiftCell
-                          shift={shift}
-                          schedule={shown}
-                          proposal={proposal}
-                          names={names}
-                          selection={selection}
-                          risks={risks}
-                          onSelect={onSelect}
-                          onEdit={onEditShift}
-                        />
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
+          {slots.map((slot) => {
+            const byDay = days.map((d) =>
+              shifts.find((s) => s.local_date === d && slotKey(s) === slot.key),
+            );
+            const roles = slotRoles(byDay);
+            return (
+              <tbody key={slot.key} className="border-t border-slate-200">
+                {roles.map((role, index) => (
+                  <tr key={role} className="align-top">
+                    {index === 0 && (
+                      <td rowSpan={roles.length} className="px-3 py-3">
+                        <div className="font-semibold">{slot.name}</div>
+                        <div className="text-xs text-slate-600">
+                          <span className="whitespace-nowrap">{showTime(slot.start)}</span>–
+                          <span className="whitespace-nowrap">{showTime(slot.end)}</span>
+                        </div>
+                      </td>
+                    )}
+                    {byDay.map((shift, i) => {
+                      const band = shift && roleBands(shift, shown, proposal).find((b) => b.role === role);
+                      const lit = shift !== undefined && shift.id === highlight;
+                      const last = index === roles.length - 1;
+                      return (
+                        <td
+                          key={days[i]}
+                          id={shift && index === 0 ? `shift-${shift.id}` : undefined}
+                          className={`border-l border-slate-100 px-2.5 ${index === 0 ? "pt-3" : "pt-1.5"} ${
+                            last ? "pb-3" : "pb-1.5"
+                          } ${
+                            lit
+                              ? `border-x-2 border-x-blue-500 bg-blue-50 ${index === 0 ? "border-t-2 border-t-blue-500" : ""} ${
+                                  last ? "border-b-2 border-b-blue-500" : ""
+                                }`
+                              : ""
+                          }`}
+                        >
+                          {band && <RoleBand shift={shift} band={band} {...cell} />}
+                          {shift && last && onEditShift && (
+                            <button
+                              className="mt-1.5 text-[11px] text-slate-400 hover:text-brand-700 hover:underline"
+                              onClick={() => onEditShift(shift)}
+                            >
+                              Edit shift
+                            </button>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            );
+          })}
         </table>
       </div>
     </section>
   );
 }
 
-function ShiftCell({
+/** Today as "2026-12-02", in the browser's time. */
+function thisDay(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+/** The roles of one row of the week, in the order the shifts list them. */
+function slotRoles(shifts: (Shift | undefined)[]): string[] {
+  const roles: string[] = [];
+  for (const shift of shifts) {
+    for (const requirement of shift?.requirements ?? []) {
+      if (!roles.includes(requirement.role)) roles.push(requirement.role);
+    }
+  }
+  return roles;
+}
+
+type Band = {
+  role: string;
+  needed: number;
+  people: Assignment[]; // on the shift now (counted)
+  added: Set<number>; // employee ids new in the proposed change
+  removed: number[]; // employee ids taken off in the proposed change (shown, not counted)
+  open: number; // spots nobody fills
+};
+
+function roleBands(shift: Shift, schedule: Schedule | null, proposal: Preview | null): Band[] {
+  const changes = proposal?.draft.changes ?? [];
+  return shift.requirements.map((requirement) => ({
+    role: requirement.role,
+    needed: requirement.count,
+    people:
+      schedule?.assignments.filter((a) => a.shift_id === shift.id && a.role === requirement.role) ?? [],
+    added: new Set(
+      changes
+        .filter((c) => c.shift_id === shift.id && c.after_role === requirement.role)
+        .map((c) => c.employee_id),
+    ),
+    removed: changes
+      .filter((c) => c.shift_id === shift.id && c.before_role === requirement.role)
+      .map((c) => c.employee_id),
+    open:
+      schedule?.shortages.find((s) => s.shift_id === shift.id && s.role === requirement.role)
+        ?.missing ?? 0,
+  }));
+}
+
+const CHIP = "flex w-full items-center gap-1.5 truncate rounded-md px-2 py-1 text-left text-[13px]";
+
+/** One role on one shift: "COOK 2/2", then a chip per person, open spot and removed person. */
+function RoleBand({
   shift,
+  band,
   schedule,
-  proposal,
   names,
   selection,
   risks,
   onSelect,
-  onEdit,
 }: {
   shift: Shift;
+  band: Band;
   schedule: Schedule | null;
   proposal: Preview | null;
   names: Map<number, string> | null;
@@ -1688,94 +1827,68 @@ function ShiftCell({
   onSelect?: (selection: Selection) => void;
   onEdit?: (shift: Shift) => void;
 }) {
-  const changes = proposal?.draft.changes ?? [];
-
   return (
-    <div className="group space-y-2">
-      {shift.requirements.map((requirement) => {
-        const people =
-          schedule?.assignments.filter(
-            (a) => a.shift_id === shift.id && a.role === requirement.role,
-          ) ?? [];
-        const short = schedule?.shortages.find(
-          (s) => s.shift_id === shift.id && s.role === requirement.role,
-        );
-        const added = new Set(
-          changes
-            .filter((c) => c.shift_id === shift.id && c.after_role === requirement.role)
-            .map((c) => c.employee_id),
-        );
-        const removed = changes.filter(
-          (c) => c.shift_id === shift.id && c.before_role === requirement.role,
-        );
-
-        return (
-          <div key={requirement.role}>
-            <div className="flex items-center justify-between text-[11px] uppercase tracking-wide text-slate-500">
-              <span>
-                {requirement.role} {people.length}/{requirement.count}
-              </span>
-              {short && <span className="text-amber-700">−{short.missing}</span>}
-            </div>
-            <ul>
-              {people.map((person) => {
-                const isAdded = added.has(person.employee_id);
-                const isSelected =
-                  selection?.assignment.employee_id === person.employee_id &&
-                  selection.shift.id === shift.id;
-                const personRisk = risks?.get(`${shift.id}-${person.employee_id}`);
-                return (
-                  <li key={person.employee_id}>
-                    {onSelect ? (
-                      <button
-                        className={`flex w-full items-center gap-1.5 truncate rounded px-1 text-left hover:bg-slate-100 ${
-                          isSelected ? "bg-brand-100 text-brand-800" : riskBackground(personRisk)
-                        }`}
-                        onClick={() => onSelect({ assignment: person, shift })}
-                        title={riskTitle(person.employee_name, personRisk)}
-                      >
-                        {personRisk && personRisk.level !== "covered" && (
-                          <span
-                            className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-                              personRisk.level === "no_fix" ? "bg-red-600" : "bg-amber-500"
-                            }`}
-                          />
-                        )}
-                        <span className="truncate">{person.employee_name}</span>
-                      </button>
-                    ) : (
-                      <span
-                        className={`block truncate rounded px-1 ${
-                          isAdded ? "bg-emerald-100 font-medium text-emerald-900" : ""
-                        }`}
-                      >
-                        {isAdded && "+ "}
-                        {person.employee_name}
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-              {removed.map((change) => (
-                <li
-                  key={`removed-${change.employee_id}`}
-                  className="truncate rounded bg-red-50 px-1 text-red-700 line-through"
+    <div>
+      <div className="mb-1 flex items-center justify-between text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+        <span className="truncate">{band.role}</span>
+        {schedule && (
+          <span className={band.open > 0 ? "text-amber-800" : ""}>
+            {band.people.length}/{band.needed}
+          </span>
+        )}
+      </div>
+      <ul className="space-y-1">
+        {band.people.map((person) => {
+          const isAdded = band.added.has(person.employee_id);
+          const isSelected =
+            selection?.assignment.employee_id === person.employee_id &&
+            selection.shift.id === shift.id;
+          const personRisk = risks?.get(`${shift.id}-${person.employee_id}`);
+          const look = isSelected
+            ? "bg-brand-100 font-semibold text-brand-800"
+            : isAdded
+              ? "bg-emerald-50 font-semibold text-emerald-700"
+              : riskBackground(personRisk) || "bg-slate-100 text-slate-900";
+          return (
+            <li key={person.employee_id}>
+              {onSelect ? (
+                <button
+                  className={`${CHIP} ${look} hover:ring-1 hover:ring-slate-300`}
+                  onClick={() => onSelect({ assignment: person, shift })}
+                  title={riskTitle(person.employee_name, personRisk)}
                 >
-                  {names?.get(change.employee_id) ?? `#${change.employee_id}`}
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-      })}
-      {onEdit && (
-        <button
-          className="text-[11px] text-slate-400 opacity-0 hover:text-sky-700 hover:underline focus:opacity-100 group-hover:opacity-100"
-          onClick={() => onEdit(shift)}
-        >
-          Edit shift
-        </button>
-      )}
+                  {personRisk && personRisk.level !== "covered" && (
+                    <span
+                      className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                        personRisk.level === "no_fix" ? "bg-red-600" : "bg-amber-500"
+                      }`}
+                    />
+                  )}
+                  <span className="truncate">{person.employee_name}</span>
+                </button>
+              ) : (
+                <span className={`${CHIP} ${look}`}>
+                  {isAdded && "+ "}
+                  <span className="truncate">{person.employee_name}</span>
+                </span>
+              )}
+            </li>
+          );
+        })}
+        {Array.from({ length: band.open }, (_, i) => (
+          <li
+            key={`open-${i}`}
+            className={`${CHIP} border-[1.5px] border-dashed border-amber-600 bg-amber-50 py-[3px] font-semibold text-amber-800`}
+          >
+            Open spot
+          </li>
+        ))}
+        {band.removed.map((id) => (
+          <li key={`removed-${id}`} className={`${CHIP} bg-red-50 text-red-700 line-through`}>
+            {names?.get(id) ?? "Someone"}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -1995,8 +2108,8 @@ function riskLookup(report: RiskReport): RiskLookup {
 }
 
 function riskBackground(risk: CalloutRisk | undefined): string {
-  if (risk?.level === "no_fix") return "bg-red-50";
-  if (risk?.level === "short") return "bg-amber-50";
+  if (risk?.level === "no_fix") return "bg-red-50 text-red-800";
+  if (risk?.level === "short") return "bg-amber-50 text-amber-900";
   return "";
 }
 
@@ -2040,7 +2153,11 @@ function Badge({
     amber: "bg-amber-50 text-amber-800 border-amber-200",
     slate: "bg-slate-100 text-slate-700 border-slate-200",
   };
-  return <span className={`rounded-full border px-2.5 py-0.5 ${colours[tone]}`}>{children}</span>;
+  return (
+    <span className={`rounded-full border px-2.5 py-0.5 text-[13px] font-semibold ${colours[tone]}`}>
+      {children}
+    </span>
+  );
 }
 
 function EmptyState({ text }: { text: string }) {

@@ -87,7 +87,7 @@ export function ImportPanel({
   }
 
   return (
-    <div className="mb-4 rounded-lg border border-sky-300 bg-sky-50 p-4 text-sm">
+    <div className="mb-4 rounded-xl border border-slate-200 bg-white p-5 text-sm">
       <div className="mb-3 flex items-center gap-4">
         <h2 className="font-semibold">Import shifts for the week of {formatDate(week)}</h2>
         <Steps current={stage.name === "check" ? 2 : 1} />
@@ -168,7 +168,7 @@ function Upload({
     <div>
       <div
         className={`rounded-lg border-2 border-dashed px-4 py-8 text-center ${
-          over ? "border-sky-600 bg-sky-100" : "border-slate-300 bg-white"
+          over ? "border-brand-600 bg-brand-50" : "border-slate-300 bg-white"
         }`}
         onDragOver={(e) => {
           e.preventDefault();
@@ -578,8 +578,12 @@ function RowView({
       </tr>
       {flagged && (
         <tr className={`${shade} border-b border-slate-100`}>
-          <td colSpan={8} className="px-2 pb-1.5 text-xs text-amber-800">
-            ⚠ {notes.join(" ")}
+          <td colSpan={8} className="px-2 pb-2 text-xs text-amber-800">
+            <ul className="space-y-0.5">
+              {notes.map((note) => (
+                <li key={note}>⚠ {/[.!?]$/.test(note) ? note : `${note}.`}</li>
+              ))}
+            </ul>
           </td>
         </tr>
       )}
