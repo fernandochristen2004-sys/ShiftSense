@@ -563,6 +563,14 @@ export const api = {
   saveRules: (restaurantId: number, rules: Rules) =>
     send<Rules>("PUT", `/restaurants/${restaurantId}/rules`, rules),
   /** Every saved version of a week, newest first. */
+  deleteVersion: (restaurantId: number, scheduleId: number) =>
+    request<{ deleted: number }>(`/restaurants/${restaurantId}/schedules/${scheduleId}`, {
+      method: "DELETE",
+    }),
+  deleteWeekHistory: (restaurantId: number, week: string) =>
+    request<{ deleted: number }>(`/restaurants/${restaurantId}/weeks/${week}/schedules`, {
+      method: "DELETE",
+    }),
   weekHours: (restaurantId: number, week: string) =>
     request<WeekHours>(`/restaurants/${restaurantId}/weeks/${week}/hours`),
   schedules: (restaurantId: number, week: string) =>

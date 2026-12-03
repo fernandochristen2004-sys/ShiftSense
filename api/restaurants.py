@@ -15,7 +15,7 @@ from api.convert import schedule_changes
 from api.auth import Access, get_access, require_restaurant_access
 from api.deps import get_session
 from api.errors import service_errors
-from api.schemas import ShortageOut
+from api.schemas import ApiModel, ShortageOut
 from api.stored_schemas import (
     BlockerOut,
     CalloutOut,
@@ -60,6 +60,7 @@ from services.scheduling import (
     record_absence,
     repair_published,
 )
+from services.history import delete_old_versions, delete_version
 from services.week_hours import week_hours
 from services.weeks import week_bounds
 
@@ -357,6 +358,33 @@ def list_schedules(
         .order_by(db.Schedule.revision_number.desc())
     ).all()
     return [ScheduleSummary(**_summary_fields(schedule)) for schedule in schedules]
+
+
+class DeletedOut(ApiModel):
+    deleted: int
+
+
+@router.delete("/{restaurant_id}/weeks/{week_start}/schedules", response_model=DeletedOut)
+def delete_week_history(
+    restaurant_id: int, week_start: date, session: Session = Depends(get_session)
+) -> DeletedOut:
+    """Delete every version of the week except the published one."""
+    with service_errors():
+        period_start, _ = _restaurant_week(session, restaurant_id, week_start)
+        deleted = delete_old_versions(session, restaurant_id, period_start)
+        session.commit()
+    return DeletedOut(deleted=deleted)
+
+
+@router.delete("/{restaurant_id}/schedules/{schedule_id}", response_model=DeletedOut)
+def delete_schedule(
+    restaurant_id: int, schedule_id: int, session: Session = Depends(get_session)
+) -> DeletedOut:
+    """Delete one version that isn't published (and any draft made from it)."""
+    with service_errors():
+        deleted = delete_version(session, restaurant_id, schedule_id)
+        session.commit()
+    return DeletedOut(deleted=deleted)
 
 
 @router.get("/{restaurant_id}/weeks/{week_start}/published", response_model=ScheduleDetail)

@@ -3,6 +3,7 @@
 from datetime import date, datetime
 
 import pytest
+from sqlalchemy import text
 from fastapi.testclient import TestClient
 
 from api.deps import get_session
@@ -602,3 +603,72 @@ def test_week_hours_come_from_the_draft_then_the_published_schedule(client, demo
 
 def _moment(text: str) -> datetime:
     return datetime.fromisoformat(text)
+
+
+# Deleting old versions (History)
+
+def _versions(client, demo) -> list[tuple[int, str]]:
+    found = client.get(_base(demo) + WEEK + "/schedules").json()
+    return [(s["revision_number"], s["status"]) for s in found]
+
+
+def test_a_draft_is_deleted_and_the_published_one_is_not(client, demo):
+    published = _publish(client, demo, _draft(client, demo))
+    draft = _draft(client, demo)
+
+    refused = client.delete(_base(demo) + f"/schedules/{published['id']}")
+    deleted = client.delete(_base(demo) + f"/schedules/{draft['id']}")
+
+    assert refused.status_code == 422
+    assert "published schedule can't be deleted" in refused.json()["detail"]["message"]
+    assert deleted.json() == {"deleted": 1}
+    assert _versions(client, demo) == [(1, "published")]
+
+
+def test_deleting_a_replaced_version_keeps_the_live_one_working(client, db, demo):
+    first = _publish(client, demo, _draft(client, demo))
+    _, repair = _repair_after_callout(client, db, demo, first)
+    second = _publish(client, demo, repair["schedule"])
+
+    deleted = client.delete(_base(demo) + f"/schedules/{first['id']}")
+
+    assert deleted.json() == {"deleted": 1}
+    assert _versions(client, demo) == [(second["revision_number"], "published")]
+    live = client.get(_base(demo) + f"/schedules/{second['id']}")
+    assert live.status_code == 200 and live.json()["based_on_id"] is None
+    # The week still works: a new repair can be made and published.
+    again = client.post(_base(demo) + WEEK + "/repair", json={"deterministic": True})
+    assert again.status_code == 200, again.text
+
+
+def test_a_draft_made_from_a_deleted_version_goes_too(client, db, demo):
+    first = _publish(client, demo, _draft(client, demo))
+    _, repair = _repair_after_callout(client, db, demo, first)
+    _publish(client, demo, repair["schedule"])  # first is now replaced
+    stale = client.post(_base(demo) + WEEK + "/repair", json={"deterministic": True}).json()
+    # A draft left from before the last publish still points at the old version.
+    db.execute(
+        text("update schedules set based_on_id = :old where id = :id"),
+        {"old": first["id"], "id": stale["schedule"]["id"]},
+    )
+
+    deleted = client.delete(_base(demo) + f"/schedules/{first['id']}")
+
+    assert deleted.json() == {"deleted": 2}
+
+
+def test_delete_history_keeps_only_the_published_version(client, db, demo):
+    first = _publish(client, demo, _draft(client, demo))
+    _, repair = _repair_after_callout(client, db, demo, first)
+    second = _publish(client, demo, repair["schedule"])
+    _draft(client, demo)
+
+    deleted = client.delete(_base(demo) + WEEK + "/schedules")
+
+    assert deleted.json() == {"deleted": 2}
+    assert _versions(client, demo) == [(second["revision_number"], "published")]
+    assert client.delete(_base(demo) + WEEK + "/schedules").json() == {"deleted": 0}
+
+
+def test_an_unknown_version_is_not_found(client, demo):
+    assert client.delete(_base(demo) + "/schedules/999999").status_code == 404

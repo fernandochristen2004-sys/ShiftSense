@@ -70,6 +70,8 @@ def seed_demo_restaurant(
             display_name=demo_name(synthetic.id),
             max_minutes=synthetic.max_hours * 60,
             target_minutes=synthetic.target_minutes,
+            # 555-0100 to 555-0199 are reserved for fiction: no real person.
+            phone=f"+1 555 01{synthetic.id % 100:02d}",
         )
         session.add(employee)
         session.flush()

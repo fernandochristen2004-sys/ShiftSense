@@ -8,6 +8,7 @@ import {
   type Assignment,
   type Blocker,
   type Callout,
+  type Employee,
   type CalloutRisk,
   type Candidate,
   type Explanation,
@@ -36,7 +37,7 @@ import { HistoryPage } from "./history";
 import { RulesPage } from "./rules";
 import { SettingsPage } from "./settings";
 import { ShiftEditor } from "./shift-editor";
-import { Logo } from "./pictures";
+import { Avatar, Logo } from "./pictures";
 import { primary, secondary } from "./ui";
 import { AccountMenu, MenuButton, PAGE_TITLES, type Page, ShiftSenseMark, Sidebar } from "./sidebar";
 import { StaffPage } from "./staff";
@@ -323,9 +324,17 @@ export function Dashboard() {
         selection.shift.id,
         selection.assignment.employee_id,
       );
-      if (report.why) {
+      // Only explain spots the best option really leaves open: a chain of moves
+      // can still fill one that nobody could fill directly.
+      const best = report.options[0];
+      const gaps = report.why?.gaps.filter(
+        (gap) =>
+          !best ||
+          best.shortages.some((s) => s.shift_id === gap.shift_id && s.role === gap.role),
+      );
+      if (report.why && gaps && gaps.length > 0) {
         setWhy({
-          explanation: report.why,
+          explanation: { ...report.why, gaps },
           title:
             report.options.length > 0
               ? "No one can fill this spot. It stays open."
@@ -920,7 +929,9 @@ export function Dashboard() {
           onUserChanged={setUser}
         />
       )}
-      {!setup && tab === "help" && <HelpPage />}
+      {!setup && tab === "help" && (
+        <HelpPage onPage={switchTab} onDemo={demo ? undefined : () => openDemo(false)} />
+      )}
 
       {!setup && tab === "schedule" && (
         <>
@@ -981,6 +992,7 @@ export function Dashboard() {
 
           {proposal && !busy && data?.schedule && (
             <OptionsPanel
+              restaurantId={restaurantId!}
               proposal={proposal}
               published={data.schedule}
               shifts={data.shifts}
@@ -1352,6 +1364,7 @@ function previewOf(proposal: Proposal, published: Schedule): Preview {
 }
 
 function OptionsPanel({
+  restaurantId,
   proposal,
   published,
   shifts,
@@ -1360,6 +1373,7 @@ function OptionsPanel({
   onApprove,
   onDiscard,
 }: {
+  restaurantId: number;
   proposal: Proposal;
   published: Schedule;
   shifts: Shift[];
@@ -1372,77 +1386,175 @@ function OptionsPanel({
   const option = report.options[selected];
   const missing = option.shortages.reduce((total, s) => total + s.missing, 0);
   const [accepted, setAccepted] = useState(false);
+  const [people, setPeople] = useState<Map<number, Employee>>(new Map());
   const names = nameLookup(published, previewOf(proposal, published).draft);
   const where = shiftName(calledOut.shift);
-  const count = report.options.length;
+
+  // Phone numbers and photos for the cards.
+  useEffect(() => {
+    api
+      .employees(restaurantId)
+      .then((found) => setPeople(new Map(found.map((e) => [e.id, e]))))
+      .catch(() => setPeople(new Map()));
+  }, [restaurantId]);
+
+  const summaries = report.options.map((o) =>
+    optionSummary(o, report.options, calledOut, callouts, names, shifts),
+  );
+  // What every option has in common is said once, above the cards.
+  const shared = summaries[0].facts.filter((fact) =>
+    summaries.every((s) => s.facts.some((f) => f.text === fact.text)),
+  );
+  const sharedText = new Set(shared.map((f) => f.text));
+  const covers = report.options.filter((o) => o.cover).length;
+  const lines = changeLines(option, calledOut, shifts);
+  const [mine, others] = [lines.filter((l) => l.mine), lines.filter((l) => !l.mine)];
+  const earlier = summaries[selected].earlier;
 
   return (
     <div className="mb-4 rounded-xl border border-slate-200 bg-white px-5 py-4 text-sm">
       <p className="text-base font-bold">
         {calledOut.assignment.employee_name} can&apos;t make {where} ({report.role})
       </p>
-      <p className="mb-4 text-slate-600">
-        {count === 1 ? "1 way" : `${count} ways`} to cover it, best first
+      <p className="mb-3 text-slate-600">
+        {covers === 0
+          ? "No one can cover it"
+          : `${covers} ${covers === 1 ? "person" : "people"} can cover it, best first`}
       </p>
 
-      <div className="mb-4 grid gap-3 md:grid-cols-3">
-        {report.options.map((choice, index) => (
-          <button
-            key={choice.cover?.employee_id ?? "empty"}
-            onClick={() => {
-              onSelect(index);
-              setAccepted(false);
-            }}
-            aria-pressed={index === selected}
-            className={`rounded-xl bg-white px-4 py-3 text-left ${
-              index === selected
-                ? "border-2 border-brand-600 bg-brand-50/40"
-                : "border border-slate-200 hover:border-slate-400"
-            }`}
-          >
-            <p className="mb-1.5 flex flex-wrap items-center gap-2 font-semibold">
-              {choice.cover ? `${choice.cover.name} covers it` : "Leave the spot open"}
-              {index === 0 && <Badge tone="green">Best</Badge>}
-              {index > 0 && sameRank(choice, report.options[0]) && (
-                <Badge tone="green">Equally good</Badge>
+      {shared.length > 0 && report.options.length > 1 && (
+        <div className="mb-4 flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+            Every option
+          </span>
+          {shared.map((fact) => (
+            <span key={fact.text} className={`rounded-full px-2.5 py-0.5 text-[13px] ${TAG[fact.tone]}`}>
+              {fact.text}
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="mb-5 grid gap-3 md:grid-cols-3">
+        {report.options.map((choice, index) => {
+          const on = index === selected;
+          const person = choice.cover ? people.get(choice.cover.employee_id) : undefined;
+          const own = summaries[index].facts.filter(
+            (fact) => report.options.length === 1 || !sharedText.has(fact.text),
+          );
+          const max = choice.cover_max_hours ?? 0;
+          const hours = choice.cover_week_hours ?? 0;
+          const full = choice.cover !== null && max > 0 && hours >= max;
+          return (
+            // A div, not a button: the selected card holds a phone link.
+            <div
+              key={choice.cover?.employee_id ?? "empty"}
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                onSelect(index);
+                setAccepted(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                onSelect(index);
+                setAccepted(false);
+              }}
+              aria-pressed={on}
+              className={`flex cursor-pointer flex-col rounded-xl px-4 py-3 text-left ${
+                on
+                  ? "border-2 border-brand-600 bg-brand-50/40"
+                  : "border border-slate-200 bg-white hover:border-slate-400"
+              }`}
+            >
+              <span className="mb-3 flex items-center gap-2.5">
+                {choice.cover ? (
+                  <Avatar
+                    name={choice.cover.name}
+                    src={person ? pictureUrl.photo(restaurantId, person.id, person.photo_version) : null}
+                    size={34}
+                  />
+                ) : (
+                  <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full border-[1.5px] border-dashed border-amber-600 bg-amber-50 text-amber-800">
+                    –
+                  </span>
+                )}
+                <span className="grow text-[15px] font-semibold">
+                  {choice.cover ? choice.cover.name : "Leave it open"}
+                </span>
+                {index === 0 && report.options.length > 1 && <Badge tone="green">Best</Badge>}
+                {index > 0 && sameRank(choice, report.options[0]) && (
+                  <Badge tone="green">Equally good</Badge>
+                )}
+              </span>
+
+              {choice.cover && choice.cover_week_hours !== null && (
+                <span className="mb-3 block">
+                  <span className="mb-1 flex justify-between text-xs text-slate-600">
+                    <span>Hours this week, after</span>
+                    <span className={`font-semibold ${full ? "text-amber-800" : "text-slate-900"}`}>
+                      {round(hours)} / {max} h
+                    </span>
+                  </span>
+                  <span className="block h-1.5 overflow-hidden rounded-full bg-slate-200">
+                    <span
+                      className={`block h-1.5 ${full ? "bg-amber-600" : "bg-brand-600"}`}
+                      style={{ width: `${max > 0 ? Math.min(100, (100 * hours) / max) : 0}%` }}
+                    />
+                  </span>
+                </span>
               )}
-            </p>
-            <ul className="space-y-0.5 text-slate-600">
-              {optionFacts(choice, report.options[0], calledOut, callouts, names, shifts).map(
-                (fact) => (
-                  <li key={fact}>{fact}</li>
-                ),
+
+              {own.length > 0 && (
+                <span className="flex flex-wrap gap-1.5">
+                  {own.map((fact) => (
+                    <span key={fact.text} className={`rounded-md px-2 py-0.5 text-xs ${TAG[fact.tone]}`}>
+                      {fact.text}
+                    </span>
+                  ))}
+                </span>
               )}
-            </ul>
-          </button>
-        ))}
+
+              {(on || person?.phone) && (
+                <span
+                  className={`mt-auto flex items-center justify-between gap-2 border-t pt-2.5 text-xs ${
+                    on ? "mt-3 border-brand-100" : "mt-3 border-slate-200"
+                  }`}
+                >
+                  <span className="font-semibold text-brand-700">{on && "✓ Selected"}</span>
+                  {person?.phone && (
+                    // Call before choosing: ask if they can come in.
+                    <a
+                      href={`tel:${person.phone.replace(/[^+\d]/g, "")}`}
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      className="font-semibold text-brand-700 hover:underline"
+                    >
+                      📞 {person.phone}
+                    </a>
+                  )}
+                </span>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       <p className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">What changes</p>
-      <ul className="mb-4 flex flex-wrap gap-1.5">
-        {option.change_list.map((change) => {
-          const shift = shifts.find((s) => s.id === change.shift_id);
-          const name = names.get(change.employee_id) ?? `#${change.employee_id}`;
-          const at = shift ? shiftName(shift) : `shift ${change.shift_id}`;
-          return (
-            <li key={`${change.shift_id}-${change.employee_id}`}>
-              {change.after_role === null ? (
-                <span className="inline-block rounded-md bg-red-50 px-2 py-1 text-red-700">
-                  <s>{name}</s> off {at} ({change.before_role})
-                </span>
-              ) : change.before_role === null ? (
-                <span className="inline-block rounded-md bg-emerald-50 px-2 py-1 font-semibold text-emerald-700">
-                  + {name} on {at} ({change.after_role})
-                </span>
-              ) : (
-                <span className="inline-block rounded-md bg-brand-50 px-2 py-1 text-brand-700">
-                  {name} on {at}: {change.before_role} → {change.after_role}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <div className="mb-4 overflow-hidden rounded-xl border border-slate-200">
+        {mine.map((line) => (
+          <ChangeLine key={line.key} line={line} names={names} />
+        ))}
+        {others.length > 0 && (
+          <p className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+            {earlier.length > 0 ? "Also changes, for earlier call-outs" : "Also changes"}
+          </p>
+        )}
+        {others.map((line) => (
+          <ChangeLine key={line.key} line={line} names={names} />
+        ))}
+      </div>
 
       <div className="flex flex-wrap items-center gap-4">
         {missing > 0 && (
@@ -1452,7 +1564,7 @@ function OptionsPanel({
               checked={accepted}
               onChange={(e) => setAccepted(e.target.checked)}
             />
-            Publish with {spots(missing)}
+            Publish with {spots(missing)} this week
           </label>
         )}
         <button
@@ -1470,6 +1582,171 @@ function OptionsPanel({
   );
 }
 
+const TAG = {
+  green: "bg-emerald-50 text-emerald-700",
+  amber: "bg-amber-50 text-amber-800",
+  slate: "bg-slate-100 text-slate-700",
+} as const;
+
+type Fact = { text: string; tone: keyof typeof TAG };
+
+/** One shift and role in a cover option: who comes off, who goes on, what stays open. */
+type Line = {
+  key: string;
+  shift: Shift | undefined;
+  role: string;
+  off: number[];
+  on: number[];
+  open: number;
+  mine: boolean; // the call-out being covered
+};
+
+function changeLines(option: RepairOption, calledOut: Selection, shifts: Shift[]): Line[] {
+  const lines = new Map<string, Line>();
+  const line = (shiftId: number, role: string) => {
+    const key = `${shiftId}-${role}`;
+    if (!lines.has(key)) {
+      lines.set(key, {
+        key,
+        shift: shifts.find((s) => s.id === shiftId),
+        role,
+        off: [],
+        on: [],
+        open: 0,
+        mine: false,
+      });
+    }
+    return lines.get(key)!;
+  };
+  for (const change of option.change_list) {
+    if (change.before_role !== null && change.before_role !== change.after_role) {
+      line(change.shift_id, change.before_role).off.push(change.employee_id);
+    }
+    if (change.after_role !== null && change.before_role !== change.after_role) {
+      line(change.shift_id, change.after_role).on.push(change.employee_id);
+    }
+  }
+  for (const found of lines.values()) {
+    found.mine =
+      (found.shift?.id === calledOut.shift.id && found.role === calledOut.assignment.role) ||
+      found.off.includes(calledOut.assignment.employee_id);
+    const short = option.shortages.find((s) => s.shift_id === found.shift?.id && s.role === found.role);
+    found.open = Math.min(short?.missing ?? 0, Math.max(0, found.off.length - found.on.length));
+  }
+  return [...lines.values()].sort(
+    (a, b) =>
+      Number(b.mine) - Number(a.mine) ||
+      (a.shift?.local_date ?? "").localeCompare(b.shift?.local_date ?? "") ||
+      (a.shift?.local_start ?? "").localeCompare(b.shift?.local_start ?? ""),
+  );
+}
+
+function ChangeLine({ line, names }: { line: Line; names: Map<number, string> }) {
+  const name = (id: number) => names.get(id) ?? "Someone";
+  return (
+    <div
+      className={`grid grid-cols-1 gap-x-3 gap-y-1.5 border-b border-slate-200 px-3 py-2.5 last:border-b-0 sm:grid-cols-[170px_1fr] sm:items-center ${
+        line.mine ? "bg-brand-50" : ""
+      }`}
+    >
+      <div>
+        <div className={`font-semibold ${line.mine ? "text-brand-800" : ""}`}>
+          {line.shift ? shiftName(line.shift) : "A shift"}
+        </div>
+        <div className="text-xs text-slate-600">
+          {line.role}
+          {line.mine && " · this call-out"}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {line.off.map((id) => (
+          <span key={`off-${id}`} className="rounded-md bg-red-50 px-2 py-0.5 text-red-700 line-through">
+            {name(id)}
+          </span>
+        ))}
+        {line.off.length > 0 && (line.on.length > 0 || line.open > 0) && (
+          <span className="text-slate-400" aria-label="replaced by">
+            →
+          </span>
+        )}
+        {line.on.map((id) => (
+          <span key={`on-${id}`} className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
+            + {name(id)}
+          </span>
+        ))}
+        {Array.from({ length: line.open }, (_, i) => (
+          <span
+            key={`open-${i}`}
+            className="rounded-md border-[1.5px] border-dashed border-amber-600 bg-amber-50 px-2 py-px font-semibold text-amber-800"
+          >
+            Open spot
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** What a cover option means, as short facts. Shared ones are shown once above the cards. */
+function optionSummary(
+  option: RepairOption,
+  all: RepairOption[],
+  calledOut: Selection,
+  callouts: Callout[],
+  names: Map<number, string>,
+  shifts: Shift[],
+): { facts: Fact[]; earlier: number[] } {
+  const calledOutId = calledOut.assignment.employee_id;
+  const moved = new Set(option.change_list.map((c) => c.employee_id));
+  const who = (ids: number[]) => list(ids.map((id) => names.get(id) ?? "someone"));
+  const facts: Fact[] = [];
+
+  const count = changeLines(option, calledOut, shifts).length;
+  facts.push({ text: count === 1 ? "1 shift changes" : `${count} shifts change`, tone: "slate" });
+
+  const earlier = callouts
+    .map((c) => c.employee_id)
+    .filter((id, i, ids) => id !== calledOutId && moved.has(id) && ids.indexOf(id) === i);
+  const others = [...moved].filter(
+    (id) => id !== calledOutId && id !== option.cover?.employee_id && !earlier.includes(id),
+  );
+  if (others.length > 0) facts.push({ text: `Also moves ${who(others)}`, tone: "slate" });
+  if (earlier.length > 0) facts.push({ text: `Covers ${who(earlier)} too`, tone: "slate" });
+  if (option.extra_missing > 0) {
+    facts.push({
+      text: `Leaves ${option.extra_missing} more open spot${option.extra_missing === 1 ? "" : "s"}`,
+      tone: "amber",
+    });
+  }
+
+  if (option.cover && option.cover_week_hours !== null && option.cover_max_hours) {
+    const load = (o: RepairOption) =>
+      o.cover && o.cover_week_hours !== null && o.cover_max_hours
+        ? o.cover_week_hours / o.cover_max_hours
+        : Infinity;
+    const covering = all.filter((o) => o.cover);
+    const lowest = Math.min(...covering.map(load));
+    if (covering.length > 1 && load(option) === lowest && covering.filter((o) => load(o) === lowest).length === 1) {
+      facts.push({ text: "Most room to spare", tone: "green" });
+    }
+    if (option.cover_week_hours >= option.cover_max_hours) {
+      facts.push({ text: "Reaches max hours", tone: "amber" });
+    }
+  }
+  for (const id of option.cover_same_day_shift_ids) {
+    const shift = shifts.find((s) => s.id === id);
+    if (shift) facts.push({ text: `Double shift: also ${shiftName(shift)}`, tone: "slate" });
+  }
+  const fairness = option.fairness_change_hours - all[0].fairness_change_hours;
+  if (fairness > 0) facts.push({ text: `Hours less even (+${round(fairness)} h)`, tone: "slate" });
+  return { facts, earlier };
+}
+
+/** "Viktor", "Viktor and Ben", "Viktor, Ben and Asha". */
+function list(words: string[]): string {
+  return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+}
+
 /** Same ranking as the best option: as short, as few changes, as fair, same load. */
 function sameRank(option: RepairOption, best: RepairOption): boolean {
   const load = (o: RepairOption) =>
@@ -1483,58 +1760,6 @@ function sameRank(option: RepairOption, best: RepairOption): boolean {
 }
 
 /** Short reasons to pick (or not pick) an option, compared with the best one. */
-function optionFacts(
-  option: RepairOption,
-  best: RepairOption,
-  calledOut: Selection,
-  callouts: Callout[],
-  names: Map<number, string>,
-  shifts: Shift[],
-): string[] {
-  const facts = [`${option.changes} change${option.changes === 1 ? "" : "s"} to the week`];
-  const calledOutId = calledOut.assignment.employee_id;
-  const moved = new Set(option.change_list.map((c) => c.employee_id));
-
-  // Earlier call-outs this repair also deals with.
-  const earlier = callouts
-    .map((c) => c.employee_id)
-    .filter((id, i, all) => id !== calledOutId && moved.has(id) && all.indexOf(id) === i);
-  if (earlier.length > 0) {
-    const who = earlier.map((id) => names.get(id) ?? `#${id}`).join(", ");
-    facts.push(`Also covers earlier call-outs: ${who}`);
-  }
-
-  // Anyone else moved besides the people who called out and this cover.
-  const others = new Set(
-    [...moved].filter(
-      (id) => id !== calledOutId && id !== option.cover?.employee_id && !earlier.includes(id),
-    ),
-  );
-  if (others.size > 0) {
-    facts.push(
-      `Also moves ${others.size} other ${others.size === 1 ? "person" : "people"}`,
-    );
-  }
-  if (option.extra_missing > 0) {
-    facts.push(`Leaves ${spots(option.extra_missing)} more`);
-  }
-  if (option.cover && option.cover_week_hours !== null) {
-    facts.push(
-      `${option.cover.name}: ${round(option.cover_week_hours)} of ${option.cover_max_hours} h this week`,
-    );
-  }
-  for (const id of option.cover_same_day_shift_ids) {
-    const shift = shifts.find((s) => s.id === id);
-    if (shift) facts.push(`Also works ${shiftName(shift)}`);
-  }
-  // Fairness only matters in comparison: the called-out person's lost hours
-  // affect every option the same way.
-  const fairness = option.fairness_change_hours - best.fairness_change_hours;
-  if (fairness > 0) facts.push(`Hours less even (+${round(fairness)} h)`);
-  else if (fairness < 0) facts.push(`Hours more even (${round(-fairness)} h)`);
-  return facts;
-}
-
 function round(hours: number): string {
   return Number.isInteger(hours) ? String(hours) : hours.toFixed(1);
 }
