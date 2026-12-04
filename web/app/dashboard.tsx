@@ -18,6 +18,7 @@ import {
   type Restaurant,
   type RiskReport,
   type SavedImport,
+  type Change,
   type Schedule,
   type Shift,
   type Template,
@@ -65,7 +66,7 @@ type Proposal = { calledOut: Selection; report: OptionsReport; selected: number 
 type Preview = { draft: Schedule };
 
 /** A whole-week update (or a first schedule) waiting for approval. */
-type Update = { draft: Schedule; first: boolean; upload?: Upload };
+type Update = { draft: Schedule; first: boolean; upload?: Upload; restored?: number };
 
 /** A draft made from an uploaded schedule: its file, and who couldn't be placed and why. */
 type Upload = {
@@ -102,6 +103,7 @@ export function Dashboard() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [update, setUpdate] = useState<Update | null>(null);
+  const [viewing, setViewing] = useState<Schedule | null>(null); // an old version, read only
   const [editing, setEditing] = useState<Editing | null>(null);
   // The photo/PDF import panel, open for this week (null = closed). It belongs to that week:
   // hidden on other weeks and on the Staff tab, back as it was on return.
@@ -239,6 +241,7 @@ export function Dashboard() {
     setSelection(null);
     setProposal(null);
     setUpdate(null);
+    setViewing(null);
     setEditing(null);
     setImporting(null);
     setHighlight(null);
@@ -289,6 +292,41 @@ export function Dashboard() {
   }
 
   /** Simulate a call-out for every assignment and mark the risky ones. */
+  /** From History: show an old version on the Schedule page, read only. */
+  async function viewVersion(scheduleId: number) {
+    if (restaurantId === null) return;
+    switchTab("schedule");
+    setBusy("Opening the old version…");
+    try {
+      setViewing(await api.schedule(restaurantId, scheduleId));
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** "Make this live again": a draft of the old version to review and publish. */
+  async function restoreViewed() {
+    if (!viewing || restaurantId === null) return;
+    const number = viewing.revision_number;
+    setBusy(`Bringing back version ${number}…`);
+    setError(null);
+    try {
+      const result = await api.restoreVersion(restaurantId, viewing.id);
+      if (result.schedule) {
+        setViewing(null);
+        setUpdate({ draft: result.schedule, first: false, restored: number });
+      } else {
+        setError(`Version ${number} can't come back: some spots can't be filled now.`);
+      }
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function checkRisk() {
     if (restaurantId === null) return;
     setBusy("Checking every person… This takes up to a minute.");
@@ -718,7 +756,7 @@ export function Dashboard() {
   }
 
   const restaurant = demo ?? mine;
-  const reviewing = proposal !== null || update !== null;
+  const reviewing = proposal !== null || update !== null || viewing !== null;
 
   if (user === undefined) {
     return waking ? (
@@ -892,7 +930,9 @@ export function Dashboard() {
         />
       )}
       {!setup && tab === "history" && restaurantId !== null && (
-        <HistoryPage restaurantId={restaurantId} week={week} onOpenWeek={() => switchTab("schedule")} />
+        <HistoryPage restaurantId={restaurantId} week={week} onOpenWeek={() => switchTab("schedule")}
+          onView={viewVersion}
+        />
       )}
       {!setup && (tab === "account" || tab === "settings") && (
         <div className="mb-6 flex gap-1 border-b border-slate-200" role="tablist">
@@ -1069,6 +1109,15 @@ export function Dashboard() {
             />
           )}
 
+          {viewing && data && !busy && (
+            <ViewingBar
+              version={viewing}
+              live={data.schedule}
+              onRestore={restoreViewed}
+              onBack={() => setViewing(null)}
+            />
+          )}
+
           {update && data && !busy && (
             <UpdatePanel
               update={update}
@@ -1109,13 +1158,16 @@ export function Dashboard() {
               shifts={data.shifts}
               published={data.schedule}
               proposal={
-                update
+                viewing
+                  ? { draft: { ...viewing, changes: differences(data.schedule, viewing) } }
+                  : update
                   ? { draft: update.draft }
                   : proposal && data.schedule
                     ? previewOf(proposal, data.schedule)
                     : null
               }
               selection={selection}
+              note={viewing ? `Green: only in version ${viewing.revision_number} · Red: only in the live one` : undefined}
               risks={risk && !reviewing ? riskLookup(risk) : null}
               onCheckRisk={busy || reviewing ? undefined : checkRisk}
               highlight={highlight}
@@ -1226,6 +1278,66 @@ function CalloutPanel({
 }
 
 /** A re-planned week (or a first schedule), waiting for the manager's approval. */
+/** Who is placed differently in `after` than in `before`, one entry per person and shift. */
+function differences(before: Schedule | null, after: Schedule): Change[] {
+  const roles = (schedule: Schedule | null) =>
+    new Map((schedule?.assignments ?? []).map((a) => [`${a.shift_id}-${a.employee_id}`, a]));
+  const then = roles(before);
+  const now = roles(after);
+  return [...new Set([...then.keys(), ...now.keys()])].flatMap((key) => {
+    const was = then.get(key);
+    const is = now.get(key);
+    if (was?.role === is?.role) return [];
+    const any = (is ?? was)!;
+    return [
+      {
+        shift_id: any.shift_id,
+        employee_id: any.employee_id,
+        before_role: was?.role ?? null,
+        after_role: is?.role ?? null,
+      },
+    ];
+  });
+}
+
+/** Above the grid while an old version is shown: what it is, and the way out. */
+function ViewingBar({
+  version,
+  live,
+  onRestore,
+  onBack,
+}: {
+  version: Schedule;
+  live: Schedule | null;
+  onRestore: () => void;
+  onBack: () => void;
+}) {
+  const count = differences(live, version).length;
+
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-sm">
+      <span className="min-w-56 grow">
+        <b>Viewing version {version.revision_number}</b>
+        <span className="text-slate-600">
+          {" "}
+          · read only ·{" "}
+          {count === 0
+            ? "same as the live one"
+            : `${count} change${count === 1 ? "" : "s"} from the live one`}
+        </span>
+      </span>
+      {count > 0 && (
+        <button className={secondary} onClick={onRestore} title="Review it first, then publish">
+          Make this live again
+        </button>
+      )}
+      <button className={primary} onClick={onBack}>
+        Back to live
+      </button>
+    </div>
+  );
+}
+
 function UpdatePanel({
   update,
   published,
@@ -1252,7 +1364,9 @@ function UpdatePanel({
   return (
     <div className="mb-4 rounded-xl border border-slate-200 bg-white px-5 py-4 text-sm">
       <h2 className="mb-1 text-base font-bold">
-        {upload
+        {update.restored
+          ? `Bring back version ${update.restored}: ${changes.length} change${changes.length === 1 ? "" : "s"}`
+          : upload
           ? `${upload.fromFile.length} ${
               upload.fromFile.length === 1 ? "spot" : "spots"
             } filled from ${upload.file}`
@@ -1280,7 +1394,9 @@ function UpdatePanel({
         </div>
       )}
       <p className="mb-3 text-slate-600">
-        {upload
+        {update.restored
+          ? "Changed only where it no longer fits. Nothing is live until you publish."
+          : upload
           ? "Nothing is live until you publish."
           : first
             ? "Nothing is live until you publish."
@@ -1777,6 +1893,7 @@ function WeekView({
   onSelect,
   onEditShift,
   highlight = null,
+  note,
 }: {
   week: string;
   shifts: Shift[];
@@ -1788,6 +1905,7 @@ function WeekView({
   onSelect?: (selection: Selection) => void;
   onEditShift?: (shift: Shift) => void;
   highlight?: number | null; // a shift to point at (from the Rules page's "Show")
+  note?: string; // replaces the line beside the badges
 }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   // The phone's one-day view: the day picked, until a new shift is pointed at.
@@ -1834,7 +1952,7 @@ function WeekView({
               <Badge tone="green">Every spot filled</Badge>
             )}
             <span className="text-slate-600">
-              {proposal ? "Showing the proposed changes" : "Click a name to record a call-out"}
+              {note ?? (proposal ? "Showing the proposed changes" : "Click a name to record a call-out")}
             </span>
             {onCheckRisk && (
               <button className={`${secondary} ml-auto`} onClick={onCheckRisk}>

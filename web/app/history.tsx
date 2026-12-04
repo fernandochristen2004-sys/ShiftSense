@@ -18,10 +18,12 @@ export function HistoryPage({
   restaurantId,
   week,
   onOpenWeek,
+  onView,
 }: {
   restaurantId: number;
   week: string;
   onOpenWeek: () => void;
+  onView: (scheduleId: number) => void; // open an old version on the Schedule page
 }) {
   const [found, setFound] = useState<{ week: string; versions: ScheduleSummary[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +68,7 @@ export function HistoryPage({
     <div className="max-w-3xl">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <p className="grow text-sm text-slate-600">
-          Every version of the week of {formatDate(week)}, newest first.
+          Every version of the week of {formatDate(week)}, newest first. Click one to see it.
         </p>
         {old.length > 0 && asking !== "all" && (
           <button className={danger} onClick={() => setAsking("all")}>
@@ -111,17 +113,21 @@ export function HistoryPage({
                 key={version.id}
                 className={`flex flex-wrap items-center gap-3 px-5 py-4 ${confirming ? "bg-red-50" : ""}`}
               >
-                <div className="min-w-0 grow">
-                  <p className="flex flex-wrap items-center gap-2 font-semibold text-slate-900">
-                    Version {version.revision_number}
+                <button
+                  className="group min-w-0 grow text-left"
+                  onClick={() => (version.status === "published" ? onOpenWeek() : onView(version.id))}
+                  title={version.status === "published" ? "Open the live schedule" : "See this version"}
+                >
+                  <span className="flex flex-wrap items-center gap-2 font-semibold text-slate-900">
+                    <span className="group-hover:underline">Version {version.revision_number}</span>
                     <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${status.style}`}>
                       {status.text}
                     </span>
-                  </p>
-                  <p className="mt-0.5 text-[13px] text-slate-600">
+                  </span>
+                  <span className="mt-0.5 block text-[13px] text-slate-600">
                     {kind(version)} · {when(version.created_at)}
-                  </p>
-                </div>
+                  </span>
+                </button>
                 {confirming ? (
                   <>
                     <span className="text-[13px] font-semibold text-red-700">
@@ -147,6 +153,12 @@ export function HistoryPage({
                     >
                       {empty === 0 ? "Every spot filled" : spots(empty)}
                     </span>
+                    <button
+                      className="text-[13px] font-semibold text-brand-700 hover:underline"
+                      onClick={() => (version.status === "published" ? onOpenWeek() : onView(version.id))}
+                    >
+                      View ›
+                    </button>
                     {version.status === "published" ? (
                       <span
                         className="w-8 text-center text-[11px] text-slate-400"
@@ -177,11 +189,6 @@ export function HistoryPage({
       )}
 
       <Message error={error} />
-      {versions && versions.length > 0 && (
-        <button className={`${secondary} mt-4`} onClick={onOpenWeek}>
-          Open this week on the Schedule page
-        </button>
-      )}
     </div>
   );
 }
@@ -190,6 +197,7 @@ const deleteButton =
   "rounded-lg bg-red-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50";
 
 function kind(version: ScheduleSummary): string {
+  if (version.restored_from) return `Brought back version ${version.restored_from}`;
   if (version.solver_status === "FROM_UPLOAD") return "From an uploaded file";
   if (version.assignment_changes !== null) {
     const n = version.assignment_changes;

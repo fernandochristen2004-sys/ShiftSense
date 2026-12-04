@@ -435,3 +435,62 @@ def fill_draft(
     return DraftOutcome(
         result=result, schedule=save_revision(session, inputs, result, based_on=based_on)
     )
+
+
+def restore_version(
+    session: Session,
+    restaurant_id: int,
+    schedule_id: int,
+    deterministic: bool = False,
+) -> DraftOutcome:
+    """Bring back an older version of a week as a new draft, ready to publish.
+
+    The old version is the starting point and the solver changes as little as
+    it can: people who can't work it now (a recorded call-out, no longer on
+    the team, no longer available) are replaced, and nothing else moves.
+    The draft builds on the live version, so publishing replaces it.
+    """
+    old = session.get(db.Schedule, schedule_id)
+    if old is None or old.restaurant_id != restaurant_id:
+        raise LookupError("That version no longer exists. Reload the page.")
+    if old.status == "published":
+        raise ConflictError("That version is already live.")
+
+    inputs = load_week(session, restaurant_id, old.period_start, old.period_end)
+    published = current_published(session, restaurant_id, old.period_start)
+    excluded = exclusions_for_callouts(
+        week_callouts(session, inputs), inputs.shifts, inputs.timezone
+    )
+    result = engine.repair(
+        employees=inputs.employees,
+        shifts=inputs.shifts,
+        policy=inputs.policy,
+        original_schedule=full_original_schedule(session, old.id, inputs),
+        outside_assignments=inputs.outside_assignments,
+        excluded_assignments=excluded or None,
+        scheduling_timezone=inputs.timezone,
+        deterministic=deterministic,
+    )
+    if result.assignments is None:
+        return DraftOutcome(result=result, schedule=None)
+
+    def people(assignments) -> set[tuple[int, str, int]]:
+        return {
+            (shift_id, role, employee_id)
+            for shift_id, roles in assignments.items()
+            for role, employee_ids in roles.items()
+            for employee_id in employee_ids
+        }
+
+    if published is not None and people(result.assignments) == people(
+        schedule_assignments(session, published.id)
+    ):
+        raise ConflictError(
+            f"Nothing to bring back: the people in version {old.revision_number} "
+            "who aren't in the live one can't work those shifts now."
+        )
+    draft = save_revision(session, inputs, result, based_on=published)
+    # Kept as a number, so History can still say it after the old version is deleted.
+    draft.schedule_metrics = {**draft.schedule_metrics, "restored_from": old.revision_number}
+    session.flush()
+    return DraftOutcome(result=result, schedule=draft)

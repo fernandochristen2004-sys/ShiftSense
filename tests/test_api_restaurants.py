@@ -672,3 +672,62 @@ def test_delete_history_keeps_only_the_published_version(client, db, demo):
 
 def test_an_unknown_version_is_not_found(client, demo):
     assert client.delete(_base(demo) + "/schedules/999999").status_code == 404
+
+
+# Bringing back an old version
+
+def _people(schedule) -> set[tuple[int, str, int]]:
+    return {(a["shift_id"], a["role"], a["employee_id"]) for a in schedule["assignments"]}
+
+
+def test_an_old_version_comes_back_exactly_when_it_still_fits(client, db, demo):
+    first = _publish(client, demo, _draft(client, demo))
+    callout, repair = _repair_after_callout(client, db, demo, first)
+    second = _publish(client, demo, repair["schedule"])
+    # The call-out is cancelled, so version 1 fits again as it was.
+    assert client.delete(_base(demo) + f"/callouts/{callout['id']}").status_code == 204
+
+    restored = client.post(
+        _base(demo) + f"/schedules/{first['id']}/restore", json={"deterministic": True}
+    )
+
+    assert restored.status_code == 200, restored.text
+    draft = restored.json()["schedule"]
+    assert draft["status"] == "draft" and draft["based_on_id"] == second["id"]
+    assert _people(draft) == _people(first)
+    assert draft["changes"]  # what differs from the live version
+    live = _publish(client, demo, draft)
+    assert live["status"] == "published"
+    newest = client.get(_base(demo) + WEEK + "/schedules").json()[0]
+    assert newest["restored_from"] == first["revision_number"]
+
+
+def test_a_restored_version_leaves_out_people_who_called_out(client, db, demo):
+    first = _publish(client, demo, _draft(client, demo))
+    callout, repair = _repair_after_callout(client, db, demo, first)
+    _publish(client, demo, repair["schedule"])
+
+    restored = client.post(
+        _base(demo) + f"/schedules/{first['id']}/restore", json={"deterministic": True}
+    )
+
+    if restored.status_code == 409:  # the call-out was the only difference
+        assert "Nothing to bring back" in restored.json()["detail"]["message"]
+        return
+    assert restored.status_code == 200, restored.text
+    draft = restored.json()["schedule"]
+    assert not any(
+        a["shift_id"] == callout["shift_id"] and a["employee_id"] == callout["employee_id"]
+        for a in draft["assignments"]
+    )
+
+
+def test_the_live_version_cannot_be_restored(client, demo):
+    live = _publish(client, demo, _draft(client, demo))
+    response = client.post(_base(demo) + f"/schedules/{live['id']}/restore")
+    assert response.status_code == 409
+    assert "already live" in response.json()["detail"]["message"]
+
+
+def test_restoring_an_unknown_version_is_not_found(client, demo):
+    assert client.post(_base(demo) + "/schedules/999999/restore").status_code == 404

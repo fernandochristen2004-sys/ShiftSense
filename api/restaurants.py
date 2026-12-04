@@ -59,6 +59,7 @@ from services.scheduling import (
     publish_schedule,
     record_absence,
     repair_published,
+    restore_version,
 )
 from services.history import delete_old_versions, delete_version
 from services.week_hours import week_hours
@@ -88,6 +89,7 @@ def _summary_fields(schedule: db.Schedule) -> dict:
         "assignment_changes": schedule.assignment_changes,
         "created_at": schedule.created_at,
         "published_at": schedule.published_at,
+        "restored_from": (schedule.schedule_metrics or {}).get("restored_from"),
     }
 
 
@@ -432,6 +434,25 @@ def publish(
         )
         session.commit()
     return _detail(session, schedule)
+
+
+@router.post("/{restaurant_id}/schedules/{schedule_id}/restore", response_model=DraftResponse)
+def restore(
+    restaurant_id: int,
+    schedule_id: int,
+    request: DraftRequest = DraftRequest(),
+    session: Session = Depends(get_session),
+) -> DraftResponse:
+    """Bring back an older version as a draft, changed only where it no longer fits.
+
+    `schedule.changes` lists what differs from the live version. Nothing is
+    live until the draft is published.
+    """
+    with service_errors():
+        outcome = restore_version(session, restaurant_id, schedule_id, request.deterministic)
+        response = _draft_response(session, outcome)
+    session.commit()
+    return response
 
 
 # Call-outs and repairs

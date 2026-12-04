@@ -87,6 +87,9 @@ class ScheduleSummary(ApiModel):
     assignment_changes: int | None = Field(description="Repairs only")
     created_at: datetime
     published_at: datetime | None
+    restored_from: int | None = Field(
+        default=None, description="The version number this one brought back"
+    )
 
 
 class ScheduleDetail(ScheduleSummary):

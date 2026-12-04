@@ -82,6 +82,7 @@ export type Schedule = {
   shortages: Shortage[];
   assignment_changes: number | null;
   published_at: string | null;
+  restored_from?: number | null;
   assignments: Assignment[];
   changes: Change[] | null;
 };
@@ -381,6 +382,7 @@ export type ScheduleSummary = {
   shortages: Shortage[];
   assignment_changes: number | null;
   created_at: string;
+  restored_from?: number | null; // the version number this one brought back
 };
 
 function post<T>(path: string, body: unknown = {}): Promise<T> {
@@ -457,6 +459,9 @@ export const api = {
       deterministic: true,
     }),
 
+  /** Bring back an older version as a draft, changed only where it no longer fits. */
+  restoreVersion: (restaurantId: number, scheduleId: number) =>
+    post<DraftResult>(`/restaurants/${restaurantId}/schedules/${scheduleId}/restore`),
   publish: (restaurantId: number, schedule: Schedule, acceptShortages: boolean) =>
     post<Schedule>(`/restaurants/${restaurantId}/schedules/${schedule.id}/publish`, {
       expected_row_version: schedule.row_version,
