@@ -46,11 +46,13 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest pytest-xdist
+          pip install -r requirements.txt -c constraints.txt
 
       - name: Run tests
         run: python -m pytest -q -n auto
+
+      - name: Same input, same schedule
+        run: python -m scripts.reproduce
 
   web:
     name: Dashboard checks
@@ -79,3 +81,23 @@ jobs:
           npx tsc --noEmit
       - name: Build
         run: npm run build
+
+  stack:
+    name: Full stack builds (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start everything
+        run: docker compose up --build --detach --wait
+      - name: API answers through the dashboard
+        run: |
+          curl --fail --silent http://localhost:8000/health
+          curl --fail --silent http://localhost:3000/api/health
+          curl --fail --silent --output /dev/null http://localhost:3000
+      - name: Logs if it failed
+        if: failure()
+        run: docker compose logs
+      - name: Stop
+        if: always()
+        run: docker compose down --volumes

@@ -1,0 +1,51 @@
+# Exact versions of every Python package, including the ones the direct
+# dependencies pull in, for Python 3.12 on any OS. requirements.txt lists what
+# ShiftSense uses; this file pins the rest so every install gets the same set.
+# Install with:  pip install -r requirements.txt -c constraints.txt
+# Regenerate after changing requirements.txt:
+#   uv pip compile requirements.txt --python-version 3.12 --universal --no-header --no-annotate -o constraints.txt
+absl-py==2.5.1
+alembic==1.20.1
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0
+cffi==2.1.1
+click==8.5.1
+colorama==0.4.6 ; sys_platform == 'win32'
+execnet==2.1.2
+fastapi==0.165.0
+h11==0.16.0
+httpcore2==2.16.2 ; sys_platform != 'emscripten'
+httpx2==2.16.2
+httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
+idna==3.21
+immutabledict==4.3.1
+iniconfig==2.3.1
+mako==1.4.3
+markupsafe==3.0.4
+numpy==2.5.5
+opentelemetry-api==1.45.3
+ortools==9.15.6755
+packaging==26.4
+pandas==3.1.2
+pillow==12.3.0
+pluggy==1.7.0
+protobuf==6.33.6
+psycopg==3.3.9
+psycopg-binary==3.3.9 ; implementation_name != 'pypy'
+pycparser==3.12 ; implementation_name != 'PyPy'
+pydantic==2.14.4
+pydantic-core==2.50.5
+pygments==2.21.0
+pytest==9.2.0
+pytest-xdist==3.8.0
+python-dateutil==4.0.0
+sqlalchemy==2.1.9
+starlette==1.10.0
+truststore==0.10.5 ; sys_platform != 'emscripten'
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+tzdata==2026.6
+uvicorn==0.54.0

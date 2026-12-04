@@ -1,7 +1,22 @@
 # Known limitations
 
-ShiftSense is a portfolio project in active development. These are known
-boundaries of the current scheduling engine.
+ShiftSense is a portfolio project. These are the known boundaries of the
+app and its scheduling engine.
+
+## The app
+
+- **Managers only.** Staff don't have logins and aren't notified of changes;
+  the manager calls or messages them (cover cards show phone numbers).
+- **One restaurant per account.** The database already links users to
+  restaurants through memberships, so several managers or locations can come later.
+- **English only,** with one language setting stored for later.
+- **Free hosting:** the API sleeps after 15 minutes without visitors and takes
+  about a minute to wake, and solves are slower than on a laptop
+  (see `docs/deploy.md`).
+- **Photo and PDF import can misread a schedule.** The AI only proposes rows;
+  the manager reviews and fixes them before anything is saved. Imports are
+  limited per day to keep the free AI tier usable.
+- **Deleting a version from History is permanent.**
 
 ## Scheduling rules
 
@@ -12,9 +27,10 @@ boundaries of the current scheduling engine.
 - **Maximum hours** apply within the planning window. Outside (fixed)
   assignments are checked for overlap and rest, but do not count toward
   the employee's maximum hours.
-- **Units:** maximum hours and minimum rest are stored in whole hours, while
-  targets are stored in minutes. Comparisons convert to minutes; a later
-  cleanup may store everything in minutes.
+- **Whole hours for limits:** maximum hours and minimum rest must be whole
+  hours. The database stores them in minutes, but the engine still takes
+  hours, so the database only accepts multiples of 60. Preferred hours can
+  be any number of minutes.
 
 ## Optimization results
 

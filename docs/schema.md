@@ -1,8 +1,9 @@
-# Database schema (draft)
+# Database schema
 
-PostgreSQL schema for ShiftSense, planned before Phase B. It mirrors the
-engine's dataclasses so that loading data for the solver is a direct
-translation, not a redesign.
+The PostgreSQL schema for ShiftSense, built from an empty database by the
+Alembic migrations in `migrations/` (models: `db/models.py`). The scheduling
+tables mirror the engine's dataclasses, so loading data for the solver is a
+direct translation, not a redesign.
 
 ## Overview
 
@@ -32,6 +33,13 @@ erDiagram
     schedules ||--o| schedules : "based on"
     employees ||--o{ absences : reports
     shifts ||--o{ absences : "missed"
+
+    restaurants ||--o{ custom_rules : "adds"
+    restaurants ||--o{ shift_templates : "saves"
+    restaurants ||--o{ schedule_imports : "imports"
+    users ||--o{ memberships : "has"
+    restaurants ||--o{ memberships : "managed through"
+    users ||--o{ user_sessions : "logs in with"
 ```
 
 ## Conventions
@@ -50,9 +58,11 @@ erDiagram
   as `(restaurant_id, employee_id) → employees (restaurant_id, id)`. An assignment can
   never connect one restaurant's employee to another restaurant's shift. To allow this,
   `employees`, `skills`, `shifts` and `schedules` each have `unique (restaurant_id, id)`.
-- **Nothing that has history is hard-deleted.** Employees become `inactive`; schedules
-  become `archived`; published shifts become `cancelled`. Foreign keys use
-  `ON DELETE RESTRICT` unless stated otherwise.
+- **History is kept unless a manager deletes it.** Employees become `inactive` and
+  published shifts become `cancelled`. Replaced schedule versions become `archived` and
+  stay until a manager deletes them from History. The live version can't be deleted;
+  drafts made from a deleted version go with it, and kept versions are re-linked to the
+  nearest kept one. Foreign keys use `ON DELETE RESTRICT` unless stated otherwise.
 - **Enums** are `text` with a `CHECK` constraint (easier to change than PostgreSQL enums).
 
 ## Tables
@@ -64,6 +74,9 @@ erDiagram
 | id | bigint PK | |
 | name | text not null | |
 | timezone | text not null | IANA name, e.g. `Asia/Colombo` |
+| country | text null | ISO 3166 code, e.g. `LK`. `check (country ~ '^[A-Z]{2}$')` |
+| is_demo | boolean not null | The demo restaurant, which can be reset |
+| logo, logo_type, logo_updated_at | bytea, text, timestamptz null | Logo, resized to fit 256 px. Not loaded unless asked for |
 | created_at | timestamptz not null | default `now()` |
 
 ### employees
@@ -78,6 +91,7 @@ erDiagram
 | status | text not null | `active` / `inactive` |
 | max_minutes | int not null | `>= 0`. Whole hours only for now: `max_minutes % 60 = 0` |
 | target_minutes | int null | `null` = no preference. `0 <= target <= max` |
+| photo, photo_type, photo_updated_at | bytea, text, timestamptz null | 256 px square JPEG. Not loaded unless asked for |
 | created_at, updated_at | timestamptz not null | |
 
 Constraints: `unique (restaurant_id, id)`, `unique (restaurant_id, employee_number)`
@@ -156,6 +170,7 @@ One row per restaurant (`restaurant_id` is both PK and FK).
 | max_split_span_minutes | int not null | same. `> split_shift_min_break_minutes` |
 | fairness_enabled | boolean not null | same |
 | allow_partial_coverage | boolean not null | same |
+| default_max_hours | int not null | Max hours for new staff. `between 1 and 168` |
 | updated_at | timestamptz not null | |
 
 ### shifts
@@ -203,7 +218,7 @@ manual edits create a new revision; old revisions are kept.
 | fully_covered | boolean null | |
 | shortages | jsonb not null | Snapshot of `StaffingShortage` list, default `[]` |
 | objective_values | jsonb not null | Stage results, default `{}` |
-| schedule_metrics | jsonb not null | Measured metrics, default `{}` |
+| schedule_metrics | jsonb not null | Measured metrics, default `{}`. A restored version also stores `restored_from` (the version number it brought back) |
 | assignment_changes | int null | Repairs only |
 | created_at | timestamptz not null | |
 | published_at | timestamptz null | |
@@ -258,6 +273,82 @@ Check: `kind = 'must_not_work' or skill_id is not null`.
 Unique: `(employee_id, shift_id)`. When loading data for a repair, each absence is
 passed to the engine as a `must_not_work` lock for that shift (see "Mapping").
 
+### custom_rules
+
+Extra rules a manager adds on the Rules page.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint PK | |
+| restaurant_id | bigint FK → restaurants | |
+| kind | text not null | `never_together` / `max_shifts` / `max_consecutive_days` / `max_days_per_week` |
+| employee_id | bigint null | FK → employees. Null means everyone |
+| other_employee_id | bigint null | FK → employees. `never_together` only, and different from `employee_id` |
+| label | text null | Which shifts `max_shifts` counts, e.g. "Dinner". Required for `max_shifts` |
+| limit | int null | `>= 0`. Required for every kind except `never_together` |
+| enabled | boolean not null | Default true |
+
+### shift_templates
+
+A saved week of shifts, to set up a new week in one click.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint PK | |
+| restaurant_id | bigint FK → restaurants | |
+| name | text not null | Unique per restaurant |
+| shifts | jsonb not null | The week's shifts and their role counts, by weekday and local time |
+
+### users
+
+Someone who can log in. Guests try the demo without an email or password.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint PK | |
+| email | text null | Unique, stored lower-case. Null for guests |
+| password_hash | text null | Argon2; never the password |
+| is_guest | boolean not null | Guests and their demos are cleared after a week |
+| first_name, last_name, pronouns, employee_number | text null | Profile |
+| mobile, home_phone, emergency_name, emergency_phone | text null | Phone numbers with their country code |
+| birth_date | date null | |
+| language | text not null | Default `en` |
+| visible_to_team | boolean not null | Default true |
+| photo, photo_type, photo_updated_at | bytea, text, timestamptz null | Profile photo |
+
+### user_sessions
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint PK | |
+| token_hash | text not null | Unique. SHA-256 of the cookie's random token; the token itself is never stored |
+| user_id | bigint FK → users | `ON DELETE CASCADE` |
+| expires_at | timestamptz not null | |
+
+### memberships
+
+Who can manage which restaurant. Every restaurant request checks this.
+
+| Column | Type | Notes |
+|---|---|---|
+| user_id | bigint FK → users | |
+| restaurant_id | bigint FK → restaurants | |
+| role | text not null | `owner` / `manager`. Today each account has one restaurant |
+
+### schedule_imports
+
+One schedule photo or PDF read by the AI, kept for the daily limits. The file itself
+isn't stored.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint PK | |
+| restaurant_id | bigint FK → restaurants | |
+| user_id | bigint null | FK → users |
+| file_name | text not null | |
+| status | text not null | `reading` / `read` / `failed` / `saved` |
+| rows_found | int null | |
+
 ## Mapping to the engine
 
 | Engine | Comes from |
@@ -275,6 +366,7 @@ passed to the engine as a `must_not_work` lock for that shift (see "Mapping").
 | `SchedulingPolicy` | `scheduling_policies` (`minimum_rest_hours` = `minimum_rest_minutes` ÷ 60) |
 | `FixedAssignment` (outside assignments) | `assignments` of the **published** schedules just before and after the window, not a separate table |
 | Locks | `locks` for the draft being solved, plus one `must_not_work` lock per `absences` row |
+| Extra rules | `custom_rules` where `enabled` |
 | Original schedule (repair) | `assignments` of the published schedule |
 | `ScheduleResult` | A new `schedules` row + its `assignments` |
 
@@ -324,5 +416,9 @@ overlap. A PostgreSQL exclusion constraint can enforce it in the database later.
   A history table can be added later if needed.
 - **Shortages and metrics are stored as JSON snapshots.** They can always be recomputed,
   so they are a cache for fast display, not the source of truth.
-- **Users and authentication** are left out here. Add a `users` table (manager accounts,
-  linked to a restaurant) when authentication is built.
+- **Pictures live in the database,** next to their owner, in columns that aren't loaded
+  unless asked for. They are resized on upload (a few KB each), so a separate file store
+  isn't worth the extra service on the free tier.
+- **Sessions are server-side.** The cookie holds a random token and the database only its
+  hash, so logging out (or deleting an account) ends the session at once, and a database
+  leak can't be used to log in.

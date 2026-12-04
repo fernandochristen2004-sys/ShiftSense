@@ -1,3 +1,13 @@
+# The whole app on your computer, with one command:
+#     docker compose up --build
+# then open http://localhost:3000 and click "Try the demo".
+#
+# Only the database (for running the API and dashboard yourself, with hot reload):
+#     docker compose up -d db
+#
+# Optional settings (like GEMINI_API_KEY for photo import) go in a .env file
+# next to this one: copy .env.example to .env.
+
 services:
   db:
     image: postgres:18
@@ -15,6 +25,46 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # FastAPI and the solver. Runs the database migrations first, like on Render.
+  api:
+    build: .
+    container_name: shiftsense-api
+    environment:
+      SHIFTSENSE_DATABASE_URL: postgresql+psycopg://shiftsense:shiftsense_dev@db:5432/shiftsense
+      SHIFTSENSE_AI_PROVIDER: ${SHIFTSENSE_AI_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  # The dashboard, built for production. It forwards /api to the api service.
+  web:
+    build:
+      context: web
+      args:
+        SHIFTSENSE_API_URL: http://api:8000
+    container_name: shiftsense-web
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
 volumes:
   shiftsense-data:

@@ -15,8 +15,8 @@ RUN apt-get update \
 WORKDIR /app
 
 # Dependencies first, so code changes don't reinstall them.
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+COPY requirements.txt constraints.txt ./
+RUN pip install -r requirements.txt -c constraints.txt
 
 COPY alembic.ini .
 COPY migrations ./migrations

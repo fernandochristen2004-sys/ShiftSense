@@ -57,7 +57,7 @@ paid instance type removes both, with no code changes.
    |---|---|
    | `SHIFTSENSE_API_URL` | `https://<your-service>.onrender.com` (no trailing slash) |
 
-5. **Deploy.** Vercel gives you an address like `https://shiftsense.vercel.app`.
+5. **Deploy.** Vercel gives you an address like `https://shift-sense.vercel.app/`.
 
 ## 4. Check it
 

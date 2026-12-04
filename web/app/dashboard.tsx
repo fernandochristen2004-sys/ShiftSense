@@ -437,7 +437,7 @@ export function Dashboard() {
       const published = await api.publish(restaurantId, saved.schedule, acceptShortages);
       setProposal(null);
       setWhy(null);
-      setNotice(`Revision ${published.revision_number} is now live.`);
+      setNotice(`Version ${published.revision_number} is now live.`);
       setReloads((n) => n + 1);
     } catch (e) {
       const err = e as ApiError;
@@ -507,7 +507,7 @@ export function Dashboard() {
       const published = await api.publish(restaurantId, update.draft, acceptShortages);
       setUpdate(null);
       setPendingUpload(null);
-      setNotice(`Revision ${published.revision_number} is now live.`);
+      setNotice(`Version ${published.revision_number} is now live.`);
       setReloads((n) => n + 1);
     } catch (e) {
       const err = e as ApiError;
