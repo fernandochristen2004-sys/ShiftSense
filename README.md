@@ -4,11 +4,7 @@
 
 **Restaurant scheduling that recovers from last-minute call-outs.**
 
-When someone calls in sick, most scheduling apps post an open shift and hope someone
-picks it up. ShiftSense works out who should cover instead: it ranks the people who
-can, shows exactly what changes for each choice, and keeps everyone else's week as it
-was. Every schedule it produces is checked by an independent validator before a
-manager sees it.
+When someone calls in sick, most scheduling tools rely on staff volunteering to cover or the manager picking a replacement by hand. ShiftSense treats it as an optimization problem: it ranks who can replace them, shows the impact of each choice, and changes as little of the existing schedule as possible. Every schedule it produces is checked by an independent validator before the manager sees it.
 
 Built for single-location restaurants with about 10–40 staff.
 
