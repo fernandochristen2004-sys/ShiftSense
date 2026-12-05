@@ -167,7 +167,7 @@ export function AuthScreen({
             onClick={onCancel}
             type="button"
           >
-            Back to the demo
+            {guest ? "Back to the demo" : "← Back"}
           </button>
         )}
       </div>

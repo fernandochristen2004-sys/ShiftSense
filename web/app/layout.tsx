@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "ShiftSense",
-  description: "Restaurant schedules that follow your rules and recover from call-outs.",
+  description: "Someone called in sick? ShiftSense finds the right cover in seconds and keeps the rest of the week as it was.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

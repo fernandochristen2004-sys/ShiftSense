@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import {
@@ -35,6 +36,7 @@ import { Checklist, EmptyWeek, SaveTemplate } from "./getting-started";
 import { SetupScreen, type Start } from "./setup";
 import { ImportPanel } from "./import";
 import { HelpPage } from "./help";
+import { Landing } from "./landing";
 import { HistoryPage } from "./history";
 import { RulesPage } from "./rules";
 import { SettingsPage } from "./settings";
@@ -86,7 +88,9 @@ type Editing = { shift?: Shift };
 /** Call-out risk per assignment, keyed by `${shift_id}-${employee_id}`. */
 type RiskLookup = Map<string, CalloutRisk>;
 
-export function Dashboard() {
+/** The whole app. `start="login"` (the /login page) opens on the login box instead of the landing page. */
+export function Dashboard({ start }: { start?: "login" } = {}) {
+  const router = useRouter();
   // Which page the sidebar has open.
   const [tab, setTab] = useState<Page>("schedule");
   const [menuOpen, setMenuOpen] = useState(false); // the sidebar, on a phone
@@ -94,6 +98,16 @@ export function Dashboard() {
   const [teamHint, setTeamHint] = useState<string | null>(null); // from the Rules page's links
   const [user, setUser] = useState<User | null | undefined>(undefined); // undefined = checking
   const [signingUp, setSigningUp] = useState(false); // a guest choosing to sign up
+  // A visitor on the landing page: null = the landing page, else the login box.
+  const [authMode, setAuthMode] = useState<"login" | "signup" | null>(start ?? null);
+  const [startingDemo, setStartingDemo] = useState(false);
+  // Still checking who's logged in after a moment (the free server is waking up):
+  // show the landing page meanwhile instead of a blank "Loading…".
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 1200);
+    return () => clearTimeout(timer);
+  }, []);
   // A manager has one restaurant ("mine"); the demo bistro is a separate place to try things.
   const [mine, setMine] = useState<Restaurant | null>(null);
   const [demo, setDemo] = useState<Restaurant | null>(null); // set while in the demo
@@ -715,11 +729,14 @@ export function Dashboard() {
 
   async function tryAsGuest() {
     setError(null);
+    setStartingDemo(true);
     try {
       resetAll();
       setUser(await api.guest()); // the effect above then opens their demo
     } catch (e) {
       setError((e as ApiError).message);
+    } finally {
+      setStartingDemo(false);
     }
   }
 
@@ -767,7 +784,25 @@ export function Dashboard() {
   const restaurant = demo ?? mine;
   const reviewing = proposal !== null || update !== null || viewing !== null;
 
-  if (user === undefined) {
+  const visitor = user === null || (user === undefined && (slow || waking));
+  if (visitor && authMode === null && !signingUp) {
+    return (
+      <>
+        {error && (
+          <p className="bg-red-50 px-4 py-2 text-center text-sm text-red-700" role="alert">
+            {error}
+          </p>
+        )}
+        <Landing
+          onDemo={tryAsGuest}
+          onLogIn={() => setAuthMode("login")}
+          onSignUp={() => setAuthMode("signup")}
+          starting={startingDemo}
+        />
+      </>
+    );
+  }
+  if (user === undefined && authMode === null) {
     return waking ? (
       <div className="mx-auto max-w-sm p-10 text-center text-sm text-slate-600" role="status">
         <p className="font-medium text-slate-800">Starting ShiftSense…</p>
@@ -779,17 +814,26 @@ export function Dashboard() {
       <p className="p-10 text-center text-sm text-slate-500">Loading…</p>
     );
   }
-  if (user === null || signingUp) {
+  if (user === null || user === undefined || signingUp) {
     return (
       <main className="p-6">
         {error && <p className="mx-auto mb-4 max-w-sm text-center text-sm text-red-700">{error}</p>}
         <AuthScreen
-          key={signingUp ? "signup" : "login"}
-          initialMode={signingUp ? "signup" : "login"}
+          key={signingUp ? "signup" : (authMode ?? "login")}
+          initialMode={signingUp ? "signup" : (authMode ?? "login")}
           guest={signingUp}
-          onDone={loggedIn}
+          onDone={(next) => {
+            setAuthMode(null);
+            loggedIn(next);
+          }}
           onTryDemo={signingUp ? undefined : tryAsGuest}
-          onCancel={signingUp ? () => setSigningUp(false) : undefined}
+          onCancel={
+            signingUp
+              ? () => setSigningUp(false)
+              : start === "login"
+                ? () => router.push("/") // the landing page
+                : () => setAuthMode(null)
+          }
         />
       </main>
     );
