@@ -15,7 +15,7 @@ Built for single-location restaurants with about 10–40 staff.
 **Live demo:** [shift-sense.vercel.app](https://shift-sense.vercel.app) (click **Try the demo**, no account needed;
 the free API can take about a minute to wake up on the first click)
 
-![A server calls out of Monday lunch. ShiftSense ranks three people who can cover, shows each one's hours and what changes, and publishes the choice](docs/images/callout.gif)
+![Chamari, the host, calls out of Monday lunch. ShiftSense ranks three people who can cover, shows each one's hours and what changes, and publishes Yasmin in her place](docs/images/callout.gif)
 
 ## Contents
 
