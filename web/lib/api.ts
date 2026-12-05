@@ -195,6 +195,16 @@ export type DraftResult = {
   blockers: Blocker[]; // when nothing was found: shift roles too few people can work
 };
 
+/** A manager's lock: always on this shift (in a role), or never on it. */
+export type Lock = {
+  id: number;
+  shift_id: number;
+  employee_id: number;
+  employee_name: string;
+  role: string | null; // must_work only
+  kind: "must_work" | "must_not_work";
+};
+
 /** A shift role that can't reach its minimum. */
 export type Blocker = { shift_id: number; role: string; needed: number; available: number };
 
@@ -405,6 +415,18 @@ export const api = {
 
   callouts: (restaurantId: number, week: string) =>
     request<Callout[]>(`/restaurants/${restaurantId}/weeks/${week}/callouts`),
+
+  locks: (restaurantId: number, week: string) =>
+    request<Lock[]>(`/restaurants/${restaurantId}/weeks/${week}/locks`),
+
+  /** Lock someone on a shift (in a role) or off it. Replaces their old lock there. */
+  addLock: (
+    restaurantId: number,
+    body: { shift_id: number; employee_id: number; kind: Lock["kind"]; role?: string },
+  ) => post<Lock>(`/restaurants/${restaurantId}/locks`, body),
+
+  removeLock: (restaurantId: number, lockId: number) =>
+    request<void>(`/restaurants/${restaurantId}/locks/${lockId}`, { method: "DELETE" }),
 
   cancelCallout: (restaurantId: number, calloutId: number) =>
     request<void>(`/restaurants/${restaurantId}/callouts/${calloutId}`, { method: "DELETE" }),

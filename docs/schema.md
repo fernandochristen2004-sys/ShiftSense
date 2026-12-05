@@ -29,7 +29,7 @@ erDiagram
     employees ||--o{ assignments : works
     skills ||--o{ assignments : "as role"
 
-    schedules ||--o{ locks : constrains
+    shifts ||--o{ locks : constrains
     schedules ||--o| schedules : "based on"
     employees ||--o{ absences : reports
     shifts ||--o{ absences : "missed"
@@ -245,18 +245,23 @@ person per shift" in the database too.
 
 ### locks
 
+A manager's instruction for one shift (Edit shift → People): this person must work
+it in a role, or must not work it. It belongs to the shift, so every draft, repair,
+restore, fill and cover option respects it until it's removed. A call-out wins
+over `must_work`.
+
 | Column | Type | Notes |
 |---|---|---|
 | id | bigint PK | |
 | restaurant_id | bigint not null | |
-| schedule_id | bigint | FK `(restaurant_id, schedule_id)` → schedules. The draft the lock applies to. `ON DELETE CASCADE` |
-| shift_id | bigint | FK `(restaurant_id, shift_id)` → shifts |
-| employee_id | bigint | FK `(restaurant_id, employee_id)` → employees |
+| shift_id | bigint | FK `(restaurant_id, shift_id)` → shifts. `ON DELETE CASCADE` |
+| employee_id | bigint | FK `(restaurant_id, employee_id)` → employees. `ON DELETE CASCADE` |
 | skill_id | bigint null | FK `(restaurant_id, skill_id)` → skills. Required for `must_work`, null for `must_not_work` |
 | kind | text not null | `must_work` / `must_not_work` |
+| created_at | timestamptz not null | When a shift needs fewer people than are locked on, the earliest locks are kept |
 
-Unique: `(schedule_id, shift_id, employee_id)`, so a lock can't say both.
-Check: `kind = 'must_not_work' or skill_id is not null`.
+Unique: `(shift_id, employee_id)`, so a lock can't say both; adding a new one replaces it.
+Check: `kind = 'must_not_work' or skill_id is not null`. Removing a shift deletes its locks.
 
 ### absences (call-outs)
 
@@ -365,7 +370,7 @@ isn't stored.
 | `ShiftRequirement(skill, count, min_count)` | `shift_requirements` + `skills.name` |
 | `SchedulingPolicy` | `scheduling_policies` (`minimum_rest_hours` = `minimum_rest_minutes` ÷ 60) |
 | `FixedAssignment` (outside assignments) | `assignments` of the **published** schedules just before and after the window, not a separate table |
-| Locks | `locks` for the draft being solved, plus one `must_not_work` lock per `absences` row |
+| Locks | `locks` on the week's active shifts (`must_work` → locked, `must_not_work` → excluded), plus one exclusion per `absences` row; a call-out removes that person's `must_work` lock for the solve |
 | Extra rules | `custom_rules` where `enabled` |
 | Original schedule (repair) | `assignments` of the published schedule |
 | `ScheduleResult` | A new `schedules` row + its `assignments` |

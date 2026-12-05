@@ -19,6 +19,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from db import models as db
+from services.locks import remove_shift_locks
 from services.errors import ConflictError
 from services.loading import load_restaurant
 from services.staff import clean_name, skill_ids
@@ -116,10 +117,10 @@ def remove_shift(session: Session, restaurant_id: int, shift_id: int) -> str:
     drafts and repairs leave it out.
     """
     shift = _active_shift(session, restaurant_id, shift_id)
+    remove_shift_locks(session, shift.id)  # instructions for this shift, not history
     used = session.scalar(select(
         exists().where(db.Assignment.shift_id == shift.id)
         | exists().where(db.Absence.shift_id == shift.id)
-        | exists().where(db.Lock.shift_id == shift.id)
     ))
     if used:
         shift.status = "cancelled"

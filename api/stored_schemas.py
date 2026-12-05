@@ -2,6 +2,8 @@
 
 from datetime import date, datetime, time
 
+from typing import Literal
+
 from pydantic import AwareDatetime, Field
 
 from api.schemas import ApiModel, ChangeOut, ShortageOut
@@ -52,6 +54,15 @@ class StoredCalloutIn(ApiModel):
         description="Also keep them off any shift until 06:00 the next morning (restaurant time)",
     )
     note: str | None = Field(default=None, max_length=500)
+
+
+class LockIn(ApiModel):
+    shift_id: int = Field(gt=0)
+    employee_id: int = Field(gt=0)
+    kind: Literal["must_work", "must_not_work"] = Field(
+        description="must_work: always on this shift, in `role`. must_not_work: never on it"
+    )
+    role: str | None = Field(default=None, max_length=60, description="must_work only")
 
 
 # Responses
@@ -186,6 +197,15 @@ class OptionsOut(ApiModel):
     role: str
     options: list[RepairOptionOut] = Field(description="Best first")
     why: ExplanationOut | None = Field(description="When nobody can fill the slot")
+
+
+class LockOut(ApiModel):
+    id: int
+    shift_id: int
+    employee_id: int
+    employee_name: str
+    role: str | None
+    kind: str
 
 
 class CalloutOut(ApiModel):

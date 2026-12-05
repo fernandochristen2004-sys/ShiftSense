@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from optimizer import engine
 from optimizer.models import ScheduleResult
 from services.callouts import exclusions_for_callouts, merge_exclusions
+from services.locks import solver_locks
 from services.explanations import CalloutExplanation, explain_exclusions
 from services.loading import WeekInputs, load_restaurant, load_week
 from services.direct_swap import DirectSwap
@@ -95,13 +96,15 @@ def _repair(inputs: WeekInputs, original, excluded) -> ScheduleResult:
     # The report only uses how short the week ends up and how many changes
     # the repair needs. The solver settles both before fairness (its last
     # priority), so fairness is switched off here: same numbers, less work.
+    locked, excluded = solver_locks(inputs.locked, inputs.kept_off, excluded)
     return engine.repair(
         employees=inputs.employees,
         shifts=inputs.shifts,
         policy=replace(inputs.policy, fairness_enabled=False),
         original_schedule=original,
         outside_assignments=inputs.outside_assignments,
-        excluded_assignments=excluded or None,
+        locked_assignments=locked,
+        excluded_assignments=excluded,
         scheduling_timezone=inputs.timezone,
         deterministic=True,
     )
@@ -129,9 +132,11 @@ def callout_risk(
         raise LookupError("There is no published schedule for that week to check.")
 
     original = full_original_schedule(session, published.id, inputs)
-    recorded = exclusions_for_callouts(
-        week_callouts(session, inputs), inputs.shifts, inputs.timezone
-    )
+    # Call-outs, plus the manager's "keep off" locks: both keep people out.
+    recorded = merge_exclusions(
+        exclusions_for_callouts(week_callouts(session, inputs), inputs.shifts, inputs.timezone),
+        inputs.kept_off,
+    ) or {}
     shifts_by_id = {shift.id: shift for shift in inputs.shifts}
 
     candidates = [

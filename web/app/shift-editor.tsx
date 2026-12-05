@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 
-import { api, ApiError, type Shift, type ShiftIn, type Skill } from "@/lib/api";
+import { api, ApiError, type Employee, type Lock, type Shift, type ShiftIn, type Skill } from "@/lib/api";
 import { addDays, describeWindow, formatDay, hhmm, LONG_HOURS } from "@/lib/dates";
-import { field as input } from "./ui";
+import { field as input, secondary } from "./ui";
 
 type Need = { role: string; count: string; min_count: string };
 
@@ -15,12 +15,14 @@ export function ShiftEditor({
   shift,
   onSaved,
   onClose,
+  onLocksChanged,
 }: {
   restaurantId: number;
   week: string;
   shift?: Shift; // missing = adding a new one
   onSaved: (message: string) => void;
   onClose: () => void;
+  onLocksChanged?: () => void; // reload the grid's lock icons
 }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [form, setForm] = useState({
@@ -171,9 +173,9 @@ export function ShiftEditor({
         </div>
         <div className="space-y-2">
           {needs.map((need, index) => (
-            <div key={index} className="flex items-center gap-2">
+            <div key={index} className="flex flex-wrap items-center gap-2">
               <select
-                className={`${input} w-40`}
+                className={`${input} w-full sm:w-40`}
                 value={need.role}
                 onChange={(e) => changeNeed(index, { role: e.target.value })}
               >
@@ -223,6 +225,15 @@ export function ShiftEditor({
 
       {error && <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-red-800">{error}</p>}
 
+      {shift && (
+        <LockedPeople
+          restaurantId={restaurantId}
+          week={week}
+          shift={shift}
+          onChanged={onLocksChanged}
+        />
+      )}
+
       <div className="mt-4 flex items-center gap-2">
         <button
           className="rounded-md bg-brand-600 px-3 py-1.5 font-medium text-white hover:bg-brand-700 disabled:opacity-50"
@@ -241,6 +252,205 @@ export function ShiftEditor({
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Who must work this shift, and who must not. The schedule is built around them
+ * from the next Update; a call-out still wins over a lock.
+ */
+function LockedPeople({
+  restaurantId,
+  week,
+  shift,
+  onChanged,
+}: {
+  restaurantId: number;
+  week: string;
+  shift: Shift;
+  onChanged?: () => void;
+}) {
+  const [locks, setLocks] = useState<Lock[]>([]);
+  const [staff, setStaff] = useState<Employee[]>([]);
+  const [person, setPerson] = useState("");
+  const [role, setRole] = useState("");
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([api.locks(restaurantId, week), api.employees(restaurantId)])
+      .then(([all, people]) => {
+        if (cancelled) return;
+        setLocks(all.filter((l) => l.shift_id === shift.id));
+        setStaff(people.filter((p) => p.status === "active"));
+      })
+      .catch((e: ApiError) => !cancelled && setMessage({ tone: "error", text: e.message }));
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurantId, week, shift.id]);
+
+  const chosen = staff.find((p) => String(p.id) === person);
+  // Roles this shift needs that the chosen person can do.
+  const roles = shift.requirements.map((r) => r.role).filter((r) => !chosen || chosen.skills.includes(r));
+  const pickedRole = roles.includes(role) ? role : (roles[0] ?? "");
+  const on = locks.filter((l) => l.kind === "must_work");
+  const off = locks.filter((l) => l.kind === "must_not_work");
+
+  async function change(action: () => Promise<string>) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const text = await action();
+      setLocks((await api.locks(restaurantId, week)).filter((l) => l.shift_id === shift.id));
+      setMessage({ tone: "ok", text });
+      setPerson("");
+      onChanged?.();
+    } catch (e) {
+      setMessage({ tone: "error", text: (e as ApiError).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const lockOn = () =>
+    chosen &&
+    change(async () => {
+      await api.addLock(restaurantId, {
+        shift_id: shift.id,
+        employee_id: chosen.id,
+        kind: "must_work",
+        role: pickedRole,
+      });
+      return `${chosen.display_name} is locked on as ${pickedRole}. Update the schedule to apply it.`;
+    });
+
+  const keepOff = () =>
+    chosen &&
+    change(async () => {
+      await api.addLock(restaurantId, { shift_id: shift.id, employee_id: chosen.id, kind: "must_not_work" });
+      return `${chosen.display_name} is kept off. Update the schedule to apply it.`;
+    });
+
+  const unlock = (lock: Lock) =>
+    change(async () => {
+      await api.removeLock(restaurantId, lock.id);
+      // Removing a lock frees the solver; it doesn't move anyone by itself.
+      return lock.kind === "must_work"
+        ? `Lock removed. ${lock.employee_name} stays put until an update needs to move them.`
+        : `Lock removed. ${lock.employee_name} can be scheduled here again.`;
+    });
+
+  return (
+    <div className="mt-5 border-t border-sky-200 pt-4">
+      <div className="mb-2">
+        <span className="font-semibold">People</span>{" "}
+        <span className="text-xs text-slate-600">The schedule is built around these. A call-out still wins.</span>
+      </div>
+
+      {locks.length > 0 && (
+        <div className="mb-3 space-y-1.5">
+          {on.length > 0 && (
+            <LockRow label="Always on" locks={on} onRemove={unlock} disabled={busy} />
+          )}
+          {off.length > 0 && (
+            <LockRow label="Kept off" locks={off} onRemove={unlock} disabled={busy} />
+          )}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          className={`${input} w-48`}
+          value={person}
+          onChange={(e) => setPerson(e.target.value)}
+          aria-label="Person"
+        >
+          <option value="">Pick someone…</option>
+          {staff.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.display_name}
+            </option>
+          ))}
+        </select>
+        <select
+          className={`${input} w-36`}
+          value={pickedRole}
+          onChange={(e) => setRole(e.target.value)}
+          disabled={!chosen || roles.length === 0}
+          aria-label="Role"
+        >
+          {roles.length === 0 ? (
+            <option value="">No matching role</option>
+          ) : (
+            roles.map((r) => (
+              <option key={r} value={r}>
+                as {r}
+              </option>
+            ))
+          )}
+        </select>
+        <button className={secondary} disabled={!chosen || !pickedRole || busy} onClick={lockOn}>
+          🔒 Always on
+        </button>
+        <button
+          className="px-2 py-1.5 text-slate-700 hover:underline disabled:opacity-40"
+          disabled={!chosen || busy}
+          onClick={keepOff}
+        >
+          Keep off
+        </button>
+      </div>
+
+      {message && (
+        <p
+          className={`mt-2 rounded-md px-3 py-2 ${
+            message.tone === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"
+          }`}
+        >
+          {message.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function LockRow({
+  label,
+  locks,
+  onRemove,
+  disabled,
+}: {
+  label: string;
+  locks: Lock[];
+  onRemove: (lock: Lock) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="w-20 text-xs text-slate-600">{label}</span>
+      {locks.map((lock) => (
+        <span
+          key={lock.id}
+          className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[13px] ${
+            lock.kind === "must_work" ? "bg-brand-100 text-brand-800" : "bg-slate-200 text-slate-700"
+          }`}
+        >
+          {lock.kind === "must_work" ? "🔒 " : ""}
+          {lock.employee_name}
+          {lock.role && <span className="text-xs opacity-75">· {lock.role}</span>}
+          <button
+            className="ml-0.5 px-0.5 opacity-60 hover:opacity-100 disabled:opacity-30"
+            onClick={() => onRemove(lock)}
+            disabled={disabled}
+            aria-label={`Remove lock for ${lock.employee_name}`}
+          >
+            ×
+          </button>
+        </span>
+      ))}
     </div>
   );
 }

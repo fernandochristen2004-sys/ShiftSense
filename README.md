@@ -46,7 +46,9 @@ the free API can take about a minute to wake up on the first click)
 - **Builds the schedule** with Google OR-Tools (CP-SAT): skills, availability, overlapping
   shifts, max hours, minimum rest, split shifts, overnight closes and time zones.
 - **Fair hours** around each person's preferred hours, not just equal hours.
-- **Manager locks:** keep someone on a shift, or off it.
+- **Manager locks:** under Edit shift → People, put someone on a shift in a role, or keep
+  them off it. Every draft, update and cover option plans around them, with the fewest
+  other changes; a lock that can't work (days off, max hours, a clash) is refused with the reason.
 - **History:** every change is a numbered version. Open any old version read-only, see
   what differs from the live one, and bring it back as a draft to review and publish.
 - **Templates and custom rules** for weeks that repeat.
@@ -139,8 +141,8 @@ The same input gives the same schedule, on any machine, from a clean checkout.
 | **Exact dependencies** | Python: `requirements.txt` pins direct dependencies and [`constraints.txt`](constraints.txt) pins every transitive one, for any OS. Dashboard: `package-lock.json` with `npm ci`. Versions: Python 3.12 (`.python-version`), Node 24 (`web/.nvmrc`). |
 | **Deterministic solver** | `deterministic=True` runs CP-SAT with one worker and a fixed seed. The demo, the seed script and the reproducibility check all use it. |
 | **Seeded data** | Synthetic restaurants, call-outs and the demo are generated from a seed, so a "25 staff, seed 42" restaurant is the same everywhere. |
-| **Database from zero** | 11 Alembic migrations build the schema from an empty database; the test suite rebuilds it on every run. |
-| **Checked on every push** | GitHub Actions runs the 1120 tests against a real Postgres, `scripts/reproduce`, the dashboard's lint, type check and build, and the full Docker stack. |
+| **Database from zero** | 12 Alembic migrations build the schema from an empty database; the test suite rebuilds it on every run. |
+| **Checked on every push** | GitHub Actions runs the 1137 tests against a real Postgres, `scripts/reproduce`, the dashboard's lint, type check and build, and the full Docker stack. |
 
 Check it yourself (no database needed):
 
@@ -224,7 +226,7 @@ solver tests still run. Dashboard checks: `cd web && npm run lint && npx tsc --n
 
 ## Tests and results
 
-- **1120 automated tests** (pytest): solver rules and edge cases (overnight shifts,
+- **1137 automated tests** (pytest): solver rules and edge cases (overnight shifts,
   time zones, rest, locks), the independent validator, repairs and cover options, every
   API route with a real Postgres, login and permissions, history, uploads and import.
 - **Benchmarks** on synthetic restaurants (5 seeds per size, one laptop,

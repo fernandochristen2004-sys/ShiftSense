@@ -515,43 +515,40 @@ class Assignment(Base):
 
 
 class Lock(Base):
-    """A manager's decision the solver must respect in a draft schedule."""
+    """A manager's instruction for one shift: this person must work it (in a
+    role), or must not. Every draft, repair and cover option respects it.
+    A call-out wins over a "must work" lock."""
 
     __tablename__ = "locks"
 
     id: Mapped[int] = _id()
     restaurant_id: Mapped[int] = mapped_column(BigInteger)
-    schedule_id: Mapped[int] = mapped_column(BigInteger, index=True)
-    shift_id: Mapped[int] = mapped_column(BigInteger)
+    shift_id: Mapped[int] = mapped_column(BigInteger, index=True)
     employee_id: Mapped[int] = mapped_column(BigInteger)
     skill_id: Mapped[int | None] = mapped_column(
         BigInteger, comment="Required for must_work, empty for must_not_work"
     )
     kind: Mapped[str] = mapped_column(Text, comment="must_work / must_not_work")
+    created_at: Mapped[datetime] = _created_at()
 
     __table_args__ = (
         ForeignKeyConstraint(
-            ["restaurant_id", "schedule_id"],
-            ["schedules.restaurant_id", "schedules.id"],
-            ondelete="CASCADE",
-        ),
-        ForeignKeyConstraint(
             ["restaurant_id", "shift_id"],
             ["shifts.restaurant_id", "shifts.id"],
-            ondelete="RESTRICT",
+            ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
             ["restaurant_id", "employee_id"],
             ["employees.restaurant_id", "employees.id"],
-            ondelete="RESTRICT",
+            ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
             ["restaurant_id", "skill_id"],
             ["skills.restaurant_id", "skills.id"],
             ondelete="RESTRICT",
         ),
-        # A lock can't say both "must work" and "must not work".
-        UniqueConstraint("schedule_id", "shift_id", "employee_id"),
+        # One instruction per person per shift: never both "must" and "must not".
+        UniqueConstraint("shift_id", "employee_id"),
         CheckConstraint(
             "(kind = 'must_work' and skill_id is not null) "
             "or (kind = 'must_not_work' and skill_id is null)",

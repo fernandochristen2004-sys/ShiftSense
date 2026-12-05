@@ -29,6 +29,7 @@ from optimizer.explain import explain_gaps
 from optimizer.models import ScheduleResult
 from optimizer.timeutils import shift_duration_minutes
 from services.callouts import exclusions_for_callouts
+from services.locks import solver_locks
 from services.explanations import CalloutExplanation, explain_exclusions
 from services.loading import WeekInputs, load_restaurant, load_week
 from services.scheduling import current_published, full_original_schedule, week_callouts
@@ -75,16 +76,18 @@ class OptionsReport:
 
 
 def _repair(inputs: WeekInputs, original: Assignments, excluded, cover: Cover | None):
+    locked, excluded = solver_locks(
+        inputs.locked, inputs.kept_off, excluded,
+        {cover.shift_id: {cover.role: [cover.employee_id]}} if cover else None,
+    )
     return engine.repair(
         employees=inputs.employees,
         shifts=inputs.shifts,
         policy=inputs.policy,
         original_schedule=original,
         outside_assignments=inputs.outside_assignments,
-        locked_assignments=(
-            {cover.shift_id: {cover.role: [cover.employee_id]}} if cover else None
-        ),
-        excluded_assignments=excluded or None,
+        locked_assignments=locked,
+        excluded_assignments=excluded,
         scheduling_timezone=inputs.timezone,
         deterministic=True,
     )
@@ -181,6 +184,7 @@ def repair_options(
         for candidate in gap.candidates
         if candidate.reason not in ("unavailable", "called_out")
         and candidate.employee_id not in excluded.get(shift_id, [])
+        and candidate.employee_id not in inputs.kept_off.get(shift_id, [])  # the manager's lock
         # Already in this slot: not a replacement (a different role on the
         # same shift is fine; they can switch).
         and candidate.employee_id not in already_there

@@ -17,6 +17,7 @@ from optimizer import engine
 from optimizer.models import ScheduleResult
 from optimizer.timeutils import employee_is_available
 from services.callouts import exclusions_for_callouts
+from services.locks import solver_locks
 from services.errors import ConflictError
 from services.loading import WeekInputs, load_restaurant, load_week
 from services.weeks import week_bounds
@@ -119,11 +120,14 @@ def generate_draft(
     period_start, period_end = week_bounds(week_start, ZoneInfo(restaurant.timezone))
     inputs = load_week(session, restaurant_id, period_start, period_end)
 
+    locked, excluded = solver_locks(inputs.locked, inputs.kept_off)
     result = engine.generate(
         employees=inputs.employees,
         shifts=inputs.shifts,
         policy=inputs.policy,
         outside_assignments=inputs.outside_assignments,
+        locked_assignments=locked,
+        excluded_assignments=excluded,
         scheduling_timezone=inputs.timezone,
         deterministic=deterministic,
     )
@@ -372,14 +376,18 @@ def repair_published(
         week_callouts(session, inputs), inputs.shifts, inputs.timezone
     )
 
+    locked, excluded = solver_locks(
+        inputs.locked, inputs.kept_off, excluded,
+        {cover[0]: {cover[1]: [cover[2]]}} if cover else None,
+    )
     result = engine.repair(
         employees=inputs.employees,
         shifts=inputs.shifts,
         policy=inputs.policy,
         original_schedule=full_original_schedule(session, published.id, inputs),
         outside_assignments=inputs.outside_assignments,
-        locked_assignments={cover[0]: {cover[1]: [cover[2]]}} if cover else None,
-        excluded_assignments=excluded or None,
+        locked_assignments=locked,
+        excluded_assignments=excluded,
         scheduling_timezone=inputs.timezone,
         deterministic=deterministic,
     )
@@ -413,17 +421,19 @@ def fill_draft(
 
     inputs = load_week(session, restaurant_id, draft.period_start, draft.period_end)
     kept = full_original_schedule(session, draft.id, inputs)
+    # Everyone already on the draft stays put, as do the manager's locks.
+    locked, excluded = solver_locks(
+        inputs.locked, inputs.kept_off, None,
+        {shift_id: {role: ids for role, ids in roles.items() if ids} for shift_id, roles in kept.items()},
+    )
     result = engine.repair(
         employees=inputs.employees,
         shifts=inputs.shifts,
         policy=inputs.policy,
         original_schedule=kept,
         outside_assignments=inputs.outside_assignments,
-        locked_assignments={
-            shift_id: {role: ids for role, ids in roles.items() if ids}
-            for shift_id, roles in kept.items()
-            if any(roles.values())
-        } or None,
+        locked_assignments=locked,
+        excluded_assignments=excluded,
         scheduling_timezone=inputs.timezone,
         deterministic=deterministic,
     )
@@ -461,13 +471,15 @@ def restore_version(
     excluded = exclusions_for_callouts(
         week_callouts(session, inputs), inputs.shifts, inputs.timezone
     )
+    locked, excluded = solver_locks(inputs.locked, inputs.kept_off, excluded)
     result = engine.repair(
         employees=inputs.employees,
         shifts=inputs.shifts,
         policy=inputs.policy,
         original_schedule=full_original_schedule(session, old.id, inputs),
         outside_assignments=inputs.outside_assignments,
-        excluded_assignments=excluded or None,
+        locked_assignments=locked,
+        excluded_assignments=excluded,
         scheduling_timezone=inputs.timezone,
         deterministic=deterministic,
     )

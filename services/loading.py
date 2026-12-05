@@ -1,6 +1,6 @@
 """Load a restaurant's planning week from the database as engine inputs."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
@@ -35,6 +35,10 @@ class WeekInputs:
     policy: SchedulingPolicy
     outside_assignments: tuple[FixedAssignment, ...]
     skill_ids: dict[str, int]  # role name -> skills.id, for saving results
+    # The manager's locks (services/locks.py): who must work a shift, in which
+    # role, and who must not. Pass them on with locks.solver_locks().
+    locked: dict[int, dict[str, list[int]]] = field(default_factory=dict)
+    kept_off: dict[int, list[int]] = field(default_factory=dict)
 
 
 def load_restaurant(session: Session, restaurant_id: int) -> db.Restaurant:
@@ -232,12 +236,14 @@ def load_week(
     )
 
     from services.custom_rules import days_to_look_back, engine_rules  # imports this module
+    from services.locks import load_locks
 
     employees = load_employees(session, restaurant_id)
     shifts = load_shifts(session, restaurant_id, period_start, period_end)
     rules = engine_rules(session, restaurant_id, shifts, {e.id for e in employees})
     # "Days in a row" needs to see that many days of published work either side.
     window = max(OUTSIDE_WINDOW, timedelta(days=days_to_look_back(session, restaurant_id) + 1))
+    locked, kept_off = load_locks(session, restaurant_id, shifts, employees)
     return WeekInputs(
         restaurant_id=restaurant_id,
         timezone=ZoneInfo(restaurant.timezone),
@@ -250,4 +256,6 @@ def load_week(
             session, restaurant_id, period_start, period_end, window
         ),
         skill_ids=skill_ids,
+        locked=locked,
+        kept_off=kept_off,
     )

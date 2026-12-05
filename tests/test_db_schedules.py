@@ -259,12 +259,11 @@ def test_shift_with_assignments_cannot_be_deleted(db, place):
     _rejected(db, delete_shift)
 
 
-# Locks
+# Locks (one per person per shift; they belong to the shift, not a draft)
 
-def _lock(schedule, employee, shift, kind, skill=None):
+def _lock(restaurant, employee, shift, kind, skill=None):
     return Lock(
-        restaurant_id=schedule.restaurant_id,
-        schedule_id=schedule.id,
+        restaurant_id=restaurant.id,
         shift_id=shift.id,
         employee_id=employee.id,
         skill_id=skill.id if skill else None,
@@ -274,45 +273,47 @@ def _lock(schedule, employee, shift, kind, skill=None):
 
 def test_must_work_and_must_not_work_locks_are_saved(db, place):
     restaurant, employee, skill, shift = place
-    schedule = _schedule(db, restaurant)
     other = _add(db, Employee(restaurant_id=restaurant.id, display_name="Ben", max_minutes=2400))
 
-    _add(db, _lock(schedule, employee, shift, "must_work", skill))
-    _add(db, _lock(schedule, other, shift, "must_not_work"))
+    _add(db, _lock(restaurant, employee, shift, "must_work", skill))
+    _add(db, _lock(restaurant, other, shift, "must_not_work"))
 
     assert len(db.scalars(select(Lock)).all()) == 2
 
 
 def test_must_work_lock_needs_a_role(db, place):
     restaurant, employee, _, shift = place
-    schedule = _schedule(db, restaurant)
-    _rejected(db, lambda: db.add(_lock(schedule, employee, shift, "must_work")))
+    _rejected(db, lambda: db.add(_lock(restaurant, employee, shift, "must_work")))
 
 
 def test_must_not_work_lock_has_no_role(db, place):
     restaurant, employee, skill, shift = place
-    schedule = _schedule(db, restaurant)
-    _rejected(db, lambda: db.add(_lock(schedule, employee, shift, "must_not_work", skill)))
+    _rejected(db, lambda: db.add(_lock(restaurant, employee, shift, "must_not_work", skill)))
 
 
 def test_lock_cannot_say_both_work_and_not_work(db, place):
     restaurant, employee, skill, shift = place
-    schedule = _schedule(db, restaurant)
-    _add(db, _lock(schedule, employee, shift, "must_work", skill))
-    _rejected(db, lambda: db.add(_lock(schedule, employee, shift, "must_not_work")))
+    _add(db, _lock(restaurant, employee, shift, "must_work", skill))
+    _rejected(db, lambda: db.add(_lock(restaurant, employee, shift, "must_not_work")))
 
 
 def test_unknown_lock_kind_is_rejected(db, place):
     restaurant, employee, skill, shift = place
-    schedule = _schedule(db, restaurant)
-    _rejected(db, lambda: db.add(_lock(schedule, employee, shift, "maybe", skill)))
+    _rejected(db, lambda: db.add(_lock(restaurant, employee, shift, "maybe", skill)))
 
 
 def test_lock_cannot_use_another_restaurants_role(db, place):
     restaurant, employee, _, shift = place
     _, _, foreign_skill = _other_restaurant(db)
-    schedule = _schedule(db, restaurant)
-    _rejected(db, lambda: db.add(_lock(schedule, employee, shift, "must_work", foreign_skill)))
+    _rejected(db, lambda: db.add(_lock(restaurant, employee, shift, "must_work", foreign_skill)))
+
+
+def test_a_deleted_shift_takes_its_locks_along(db, place):
+    restaurant, employee, skill, shift = place
+    _add(db, _lock(restaurant, employee, shift, "must_work", skill))
+    db.delete(shift)
+    db.flush()
+    assert db.scalars(select(Lock)).all() == []
 
 
 # Absences

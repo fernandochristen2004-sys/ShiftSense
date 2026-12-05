@@ -25,6 +25,8 @@ from api.stored_schemas import (
     DraftResponse,
     ExplanationOut,
     GapOut,
+    LockIn,
+    LockOut,
     OptionsOut,
     OptionsRequest,
     PersonHoursOut,
@@ -46,6 +48,7 @@ from services.loading import load_restaurant
 from optimizer.explain import REASON_ORDER
 from services.explanations import CalloutExplanation, explain_recorded_callouts
 from services.feasibility import Blocker, week_blockers
+from services.locks import add_lock, remove_lock, week_locks
 from services.options import repair_options
 from services.pictures import version
 from services.restaurants import create_demo, create_restaurant
@@ -517,6 +520,54 @@ def delete_callout(
     """Cancel a recorded call-out. Repairs from now on ignore it."""
     with service_errors():
         cancel_absence(session, restaurant_id, callout_id)
+        session.commit()
+
+
+# Locks: the manager puts someone on a shift, or keeps them off it
+
+
+@router.get("/{restaurant_id}/weeks/{week_start}/locks", response_model=list[LockOut])
+def list_locks(
+    restaurant_id: int,
+    week_start: date,
+    session: Session = Depends(get_session),
+) -> list[LockOut]:
+    """Locks on the week's shifts, earliest shift first."""
+    with service_errors():
+        return [LockOut(**vars(view)) for view in week_locks(session, restaurant_id, week_start)]
+
+
+@router.post(
+    "/{restaurant_id}/locks", response_model=LockOut, status_code=status.HTTP_201_CREATED
+)
+def create_lock(
+    restaurant_id: int,
+    request: LockIn,
+    session: Session = Depends(get_session),
+) -> LockOut:
+    """Lock someone on a shift (in a role) or off it, replacing their old lock there.
+
+    Refused (409) with a reason when it plainly can't work: not available, too many
+    people locked on, or a clash with their other locked shifts. Update the
+    schedule to apply it.
+    """
+    with service_errors():
+        view = add_lock(
+            session, restaurant_id, request.shift_id, request.employee_id, request.kind, request.role
+        )
+        session.commit()
+    return LockOut(**vars(view))
+
+
+@router.delete("/{restaurant_id}/locks/{lock_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_lock(
+    restaurant_id: int,
+    lock_id: int,
+    session: Session = Depends(get_session),
+) -> None:
+    """Remove a lock. The schedule changes only at the next update."""
+    with service_errors():
+        remove_lock(session, restaurant_id, lock_id)
         session.commit()
 
 

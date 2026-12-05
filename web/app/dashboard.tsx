@@ -12,6 +12,7 @@ import {
   type CalloutRisk,
   type Candidate,
   type Explanation,
+  type Lock,
   type OptionsReport,
   pictureUrl,
   type RepairOption,
@@ -54,6 +55,7 @@ type WeekData = {
   staffCount: number;
   lastWeekShifts: number;
   templates: Template[];
+  locks: Lock[];
 };
 
 /** Someone the manager clicked, before confirming the call-out. */
@@ -203,8 +205,9 @@ export function Dashboard() {
       api.employees(restaurantId),
       api.shifts(restaurantId, addDays(week, -7)),
       api.templates(restaurantId),
+      api.locks(restaurantId, week),
     ])
-      .then(([shifts, schedule, callouts, staff, lastWeek, templates]) => {
+      .then(([shifts, schedule, callouts, staff, lastWeek, templates, locks]) => {
         if (!cancelled) {
           setData({
             shifts,
@@ -213,6 +216,7 @@ export function Dashboard() {
             staffCount: staff.length,
             lastWeekShifts: lastWeek.length,
             templates,
+            locks,
           });
         }
       })
@@ -473,7 +477,12 @@ export function Dashboard() {
         ? await api.draft(restaurantId, week)
         : await api.repair(restaurantId, week);
       if (!result.schedule) {
-        if (result.blockers.length > 0) {
+        if (result.conflicts.length > 0) {
+          setError(
+            "Your locks can't all be kept: someone locked on can't work that shift now " +
+              "(days off, max hours or another locked shift). Check People under Edit shift.",
+          );
+        } else if (result.blockers.length > 0) {
           setError(blockerMessage(result.blockers, data.shifts));
         } else if (result.explanation) {
           setWhy({
@@ -1106,6 +1115,7 @@ export function Dashboard() {
                 setReloads((n) => n + 1);
               }}
               onClose={() => setEditing(null)}
+              onLocksChanged={() => setReloads((n) => n + 1)}
             />
           )}
 
@@ -1167,6 +1177,7 @@ export function Dashboard() {
                     : null
               }
               selection={selection}
+              locked={viewing ? null : lockedLookup(data.locks)}
               note={viewing ? `Green: only in version ${viewing.revision_number} · Red: only in the live one` : undefined}
               risks={risk && !reviewing ? riskLookup(risk) : null}
               onCheckRisk={busy || reviewing ? undefined : checkRisk}
@@ -1894,6 +1905,7 @@ function WeekView({
   onEditShift,
   highlight = null,
   note,
+  locked = null,
 }: {
   week: string;
   shifts: Shift[];
@@ -1906,6 +1918,7 @@ function WeekView({
   onEditShift?: (shift: Shift) => void;
   highlight?: number | null; // a shift to point at (from the Rules page's "Show")
   note?: string; // replaces the line beside the badges
+  locked?: Set<string> | null; // `${shift_id}-${employee_id}` of people locked on
 }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   // The phone's one-day view: the day picked, until a new shift is pointed at.
@@ -1927,7 +1940,7 @@ function WeekView({
   const shown = proposal?.draft ?? published;
   const names = published ? nameLookup(published, ...(proposal ? [proposal.draft] : [])) : null;
   const slots = uniqueSlots(shifts);
-  const cell = { schedule: shown, proposal, names, selection, risks, onSelect, onEdit: onEditShift };
+  const cell = { schedule: shown, proposal, names, selection, risks, locked, onSelect, onEdit: onEditShift };
   const openOn = (d: string) =>
     shifts.some(
       (shift) =>
@@ -2158,6 +2171,7 @@ function RoleBand({
   names,
   selection,
   risks,
+  locked,
   onSelect,
 }: {
   shift: Shift;
@@ -2167,6 +2181,7 @@ function RoleBand({
   names: Map<number, string> | null;
   selection: Selection | null;
   risks: RiskLookup | null;
+  locked: Set<string> | null;
   onSelect?: (selection: Selection) => void;
   onEdit?: (shift: Shift) => void;
 }) {
@@ -2187,6 +2202,12 @@ function RoleBand({
             selection?.assignment.employee_id === person.employee_id &&
             selection.shift.id === shift.id;
           const personRisk = risks?.get(`${shift.id}-${person.employee_id}`);
+          const isLocked = locked?.has(`${shift.id}-${person.employee_id}`) ?? false;
+          const lockIcon = isLocked && (
+            <span className="ml-auto shrink-0 text-[11px]" title="Locked on by you" aria-label="Locked on">
+              🔒
+            </span>
+          );
           const look = isSelected
             ? "bg-brand-100 font-semibold text-brand-800"
             : isAdded
@@ -2208,11 +2229,13 @@ function RoleBand({
                     />
                   )}
                   <span className="truncate">{person.employee_name}</span>
+                  {lockIcon}
                 </button>
               ) : (
                 <span className={`${CHIP} ${look}`}>
                   {isAdded && "+ "}
                   <span className="truncate">{person.employee_name}</span>
+                  {lockIcon}
                 </span>
               )}
             </li>
@@ -2444,6 +2467,10 @@ function CalloutList({
       </ul>
     </div>
   );
+}
+
+function lockedLookup(locks: Lock[]): Set<string> {
+  return new Set(locks.filter((l) => l.kind === "must_work").map((l) => `${l.shift_id}-${l.employee_id}`));
 }
 
 function riskLookup(report: RiskReport): RiskLookup {
