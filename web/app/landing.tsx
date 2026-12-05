@@ -184,7 +184,7 @@ export function Landing({
         </section>
 
         <section id="features" aria-labelledby="features-title" className="bg-[#FBF8F3]">
-          <div className="mx-auto flex max-w-[1200px] flex-col gap-16 px-6 py-20 lg:gap-[72px] lg:py-24">
+          <div className="mx-auto flex max-w-[1200px] flex-col gap-14 px-6 py-20 lg:gap-[72px] lg:py-24">
             <div className="flex max-w-[620px] flex-col gap-3">
               <p className="text-[13px] font-bold tracking-[0.1em] text-[#3E7C5A] uppercase">Features</p>
               <h2
@@ -197,9 +197,9 @@ export function Landing({
             {FEATURES.map((feature, index) => (
               <div
                 key={feature.title}
-                className={`flex flex-col items-center gap-8 lg:gap-12 ${index % 2 ? "lg:flex-row-reverse" : "lg:flex-row"}`}
+                className={`flex flex-col gap-6 lg:items-center lg:gap-12 ${index % 2 ? "lg:flex-row-reverse" : "lg:flex-row"}`}
               >
-                <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-2.5">
+                <div className="flex min-w-0 flex-col gap-2.5 lg:flex-[1_1_340px]">
                   <h3 className="text-[24px] font-extrabold tracking-[-0.02em] sm:text-[26px]">{feature.title}</h3>
                   <p className="text-[16px] leading-[1.65] text-[#55615B]">{feature.text}</p>
                 </div>
@@ -207,7 +207,7 @@ export function Landing({
                   src={feature.src}
                   alt={feature.alt}
                   loading="lazy"
-                  className="h-[220px] w-full min-w-0 flex-[1_1_520px] rounded-[18px] border border-[#E7E3DC] object-cover object-[left_top] shadow-[0_20px_40px_-24px_rgba(20,32,26,0.3)] sm:h-[340px]"
+                  className="h-[280px] w-full min-w-0 rounded-[18px] sm:h-[340px] lg:flex-[1_1_520px] border border-[#E7E3DC] object-cover object-[left_top] shadow-[0_20px_40px_-24px_rgba(20,32,26,0.3)]"
                 />
               </div>
             ))}
